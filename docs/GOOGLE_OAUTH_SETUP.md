@@ -33,3 +33,12 @@ Google's verification requirements before offering the connection generally.
 For local development, also register the actual development origin and its
 matching root redirect URI on the Web client used locally (for example,
 `http://localhost:5173` for both the origin and redirect URI).
+
+## Android sign-in
+
+Android Google Sign-In uses a separate **Android** OAuth client. Register the
+APK's package name (`app.lifeos.commandcentre`) and the SHA-1 fingerprint of
+the certificate that signed the installed APK. For a directly installed APK,
+use that APK's signing certificate; for a Play Store install, use the Play
+App Signing certificate shown in Play Console. A Web OAuth client alone does
+not configure native Android sign-in.

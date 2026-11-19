@@ -93,15 +93,25 @@ public class GoogleDriveAuthPlugin extends Plugin {
     @ActivityCallback
     private void handleGoogleSignInResult(PluginCall call, ActivityResult result) {
         if (call == null) return;
-        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
-            call.reject("Google Sign-In was cancelled.");
+        Intent data = result.getData();
+        if (data == null) {
+            int resultCode = result.getResultCode();
+            String reason = resultCode == Activity.RESULT_CANCELED
+                ? "The Google account picker returned RESULT_CANCELED. If you did not cancel it, verify the Android OAuth client package name and signing certificate SHA-1."
+                : "Google Sign-In returned no account data (activity result code " + resultCode + ").";
+            call.reject(reason);
             return;
         }
 
         try {
             GoogleSignInAccount account = GoogleSignIn
-                .getSignedInAccountFromIntent(result.getData())
+                .getSignedInAccountFromIntent(data)
                 .getResult(ApiException.class);
+
+            if (result.getResultCode() != Activity.RESULT_OK) {
+                call.reject("Google Sign-In did not complete (activity result code " + result.getResultCode() + ").");
+                return;
+            }
 
             if (account == null || account.getAccount() == null) {
                 call.reject("Could not retrieve Google account.");

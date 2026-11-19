@@ -433,7 +433,7 @@ export const useAuthStore = create<AuthState>()(
         clearActiveUserStores();
         api.auth.logout();
 
-        usePreferencesStore.getState().setStorageMode('GOOGLE_DRIVE', true);
+        usePreferencesStore.getState().setStorageMode('LOCAL_ONLY', true);
 
         const driveUser: UserProfile = {
           id: `gdrive_${cleanEmail.replace(/[^a-z0-9]/g, '_')}`,
@@ -443,6 +443,28 @@ export const useAuthStore = create<AuthState>()(
           joinedDate: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
         };
 
+        loadUserScopedData(driveUser);
+        let restoredFromDrive = false;
+        let restoreNotice: string | null = null;
+        try {
+          const driveRes = await pullUserDataFromGoogleDrive(driveUser);
+          restoredFromDrive = driveRes.success && driveRes.action === 'RESTORED';
+          if (!restoredFromDrive) {
+            restoreNotice = driveRes.success
+              ? 'No Google Drive backup was found. No data was uploaded; your local vault remains unchanged.'
+              : `${driveRes.message || 'Google Drive restore failed.'} No data was uploaded.`;
+          }
+        } catch (err) {
+          restoreNotice = `${err instanceof Error ? err.message : 'Google Drive restore failed.'} No data was uploaded.`;
+        }
+
+        const preferences = usePreferencesStore.getState();
+        preferences.setStorageMode(restoredFromDrive ? 'GOOGLE_DRIVE' : 'LOCAL_ONLY', true);
+        preferences.setSyncStatus({
+          lastSyncError: restoreNotice,
+          pendingDriveSync: false,
+        });
+
         set({
           user: driveUser,
           isAuthenticated: true,
@@ -451,15 +473,10 @@ export const useAuthStore = create<AuthState>()(
           isLoading: false,
         });
 
-        loadUserScopedData(driveUser);
-        const driveRes = await pullUserDataFromGoogleDrive(driveUser);
-        if (!driveRes.success || driveRes.action === 'NO_CHANGE') {
-          saveUserScopedData(driveUser);
-        }
-
         return {
           success: true,
-          restoredFromDrive: driveRes.success && driveRes.action === 'RESTORED',
+          restoredFromDrive,
+          error: restoreNotice || undefined,
         };
       },
 
