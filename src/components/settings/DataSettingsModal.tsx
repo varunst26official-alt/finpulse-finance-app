@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import {
   X,
@@ -41,6 +42,7 @@ interface DataSettingsModalProps {
 }
 
 export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, onClose }) => {
+  const isNativeMobile = Capacitor.isNativePlatform();
   const { user, isDemoMode } = useAuthStore();
   const {
     storageMode,
@@ -355,34 +357,36 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
                   Choose Storage Location
                 </label>
 
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  data-testid="storage-option-local"
-                  onClick={() => handleSelectMode('LOCAL_ONLY')}
-                  className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
-                    storageMode === 'LOCAL_ONLY'
-                      ? 'border-[#17365d] bg-[#f2f6fc] ring-2 ring-[#17365d]/15'
-                      : 'border-[#e4e9f1] bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <HardDrive className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-extrabold text-[#243047]">On This Device Only</span>
-                      {storageMode === 'LOCAL_ONLY' && (
-                        <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                          Active
-                        </span>
-                      )}
+                {isNativeMobile && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    data-testid="storage-option-local"
+                    onClick={() => handleSelectMode('LOCAL_ONLY')}
+                    className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
+                      storageMode === 'LOCAL_ONLY'
+                        ? 'border-[#17365d] bg-[#f2f6fc] ring-2 ring-[#17365d]/15'
+                        : 'border-[#e4e9f1] bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <HardDrive className="w-4 h-4" />
                     </div>
-                    <p className="text-[11px] text-[#6f7c91] mt-0.5">
-                      100% private on-device vault. Zero server uploads. Export backups anytime.
-                    </p>
-                  </div>
-                </button>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-[#243047]">On This Device Only</span>
+                        {storageMode === 'LOCAL_ONLY' && (
+                          <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                            Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#6f7c91] mt-0.5">
+                        100% private on-device vault. Zero server uploads. Export backups anytime.
+                      </p>
+                    </div>
+                  </button>
+                )}
 
                 <button
                   type="button"

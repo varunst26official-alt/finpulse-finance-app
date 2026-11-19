@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useAuthStore } from '@/stores/authStore';
 import { usePreferencesStore, StorageMode } from '@/stores/preferencesStore';
 import {
@@ -141,9 +142,15 @@ const FEATURE_SLIDES: FeatureSlide[] = [
 ];
 
 export const AuthScreen: React.FC = () => {
+  const isNativeMobile = Capacitor.isNativePlatform();
   const { login, register, loginAsDemo, loginLocalDevice, loginWithGoogleDrive } = useAuthStore();
   const { storageMode, setStorageMode, googleDriveEmail } = usePreferencesStore();
-  const [selectedStorage, setSelectedStorage] = useState<StorageMode>(storageMode || 'LOCAL_ONLY');
+  const [selectedStorage, setSelectedStorage] = useState<StorageMode>(() => {
+    if (!isNativeMobile) {
+      return storageMode === 'QUANTRA_CLOUD' ? 'QUANTRA_CLOUD' : 'GOOGLE_DRIVE';
+    }
+    return storageMode || 'LOCAL_ONLY';
+  });
   const [mode, setMode] = useState<'login' | 'register'>('login');
 
   // Local Device Vault Form State
@@ -460,23 +467,25 @@ export const AuthScreen: React.FC = () => {
                 Changeable Anytime
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 bg-[#f4efe4]/80 p-1 rounded-2xl border border-[#ded3bf]">
-              <button
-                type="button"
-                data-testid="auth-storage-local"
-                onClick={() => {
-                  setSelectedStorage('LOCAL_ONLY');
-                  setErrorMessage('');
-                }}
-                className={`py-2 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer flex flex-col items-center gap-1 ${
-                  selectedStorage === 'LOCAL_ONLY'
-                    ? 'bg-white text-[#17365d] shadow-sm border border-[#e8dfcf]'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <HardDrive className="w-3.5 h-3.5 text-emerald-600" />
-                <span>This Device</span>
-              </button>
+            <div className={`grid ${isNativeMobile ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 bg-[#f4efe4]/80 p-1 rounded-2xl border border-[#ded3bf]`}>
+              {isNativeMobile && (
+                <button
+                  type="button"
+                  data-testid="auth-storage-local"
+                  onClick={() => {
+                    setSelectedStorage('LOCAL_ONLY');
+                    setErrorMessage('');
+                  }}
+                  className={`py-2 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer flex flex-col items-center gap-1 ${
+                    selectedStorage === 'LOCAL_ONLY'
+                      ? 'bg-white text-[#17365d] shadow-sm border border-[#e8dfcf]'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>This Device</span>
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="auth-storage-gdrive"
