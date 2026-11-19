@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import { useFinanceStore } from '@/stores/financeStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useLifeOSStore } from '@/stores/lifeosStore';
+import { usePreferencesStore } from '@/stores/preferencesStore';
 import { initUserStorageAutoSave, loadUserScopedData } from '@/services/userStorage';
+import { consumeGoogleOAuthHashIfPresent } from '@/services/googleDriveStorage';
 import { initModalBackSystem, syncSectionWithUrl } from '@/services/modalBackHandler';
 import { LifeOSHeader } from '@/components/layout/LifeOSHeader';
 import { SectionSwitcher } from '@/components/layout/SectionSwitcher';
@@ -31,10 +33,12 @@ export function App() {
   useEffect(() => {
     initModalBackSystem();
     initUserStorageAutoSave();
+    void consumeGoogleOAuthHashIfPresent();
     if (isAuthenticated && user) {
       loadUserScopedData(user);
-      // Only sync with remote SQLite database for non-demo authenticated accounts
-      if (!useAuthStore.getState().isDemoMode) {
+      // Only sync with remote Quantra Cloud backend when user chose QUANTRA_CLOUD mode
+      const mode = usePreferencesStore.getState().storageMode;
+      if (mode === 'QUANTRA_CLOUD' && !useAuthStore.getState().isDemoMode) {
         syncWithBackend();
         fetchLifeOSData();
       }

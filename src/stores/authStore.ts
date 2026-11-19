@@ -3,12 +3,14 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { useFinanceStore } from './financeStore';
 import { useLifeOSStore } from './lifeosStore';
 import { useTourStore } from './tourStore';
+import { usePreferencesStore } from './preferencesStore';
 import { api, ApiError } from '@/services/apiClient';
 import {
   loadUserScopedData,
   saveUserScopedData,
   clearActiveUserStores,
   pullUserDataFromCloud,
+  pullUserDataFromGoogleDrive,
   syncUserDataToCloud,
 } from '@/services/userStorage';
 
@@ -32,6 +34,8 @@ interface AuthState {
   closeAuthModal: () => void;
   requireAuth: (featureName?: string) => boolean;
   loginAsDemo: () => Promise<void>;
+  loginLocalDevice: (fullName: string, email?: string) => Promise<{ success: boolean; error?: string }>;
+  loginWithGoogleDrive: (email: string, fullName?: string) => Promise<{ success: boolean; restoredFromDrive?: boolean; error?: string }>;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (data: {
     fullName: string;
@@ -366,6 +370,80 @@ export const useAuthStore = create<AuthState>()(
 
           return { success: true };
         }
+      },
+
+      loginLocalDevice: async (fullName, email) => {
+        const cleanName = (fullName || '').trim();
+        if (!cleanName) {
+          return { success: false, error: 'Please enter your name for your local device vault.' };
+        }
+        set({ isLoading: true });
+        clearActiveUserStores();
+        api.auth.logout();
+
+        const slug = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'local';
+        const localEmail = (email || `${slug}@local.device`).toLowerCase().trim();
+
+        usePreferencesStore.getState().setStorageMode('LOCAL_ONLY', true);
+
+        const localUser: UserProfile = {
+          id: `local_${slug}`,
+          fullName: cleanName,
+          email: localEmail,
+          investorType: 'RETAIL',
+          joinedDate: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+        };
+
+        set({
+          user: localUser,
+          isAuthenticated: true,
+          isDemoMode: false,
+          authModalOpen: false,
+          isLoading: false,
+        });
+
+        loadUserScopedData(localUser);
+        saveUserScopedData(localUser);
+        return { success: true };
+      },
+
+      loginWithGoogleDrive: async (email, fullName) => {
+        const cleanEmail = (email || '').toLowerCase().trim();
+        if (!cleanEmail) {
+          return { success: false, error: 'Google account email is required.' };
+        }
+        set({ isLoading: true });
+        clearActiveUserStores();
+        api.auth.logout();
+
+        usePreferencesStore.getState().setStorageMode('GOOGLE_DRIVE', true);
+
+        const driveUser: UserProfile = {
+          id: `gdrive_${cleanEmail.replace(/[^a-z0-9]/g, '_')}`,
+          fullName: (fullName || cleanEmail.split('@')[0] || 'Google Drive User').trim(),
+          email: cleanEmail,
+          investorType: 'RETAIL',
+          joinedDate: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+        };
+
+        set({
+          user: driveUser,
+          isAuthenticated: true,
+          isDemoMode: false,
+          authModalOpen: false,
+          isLoading: false,
+        });
+
+        loadUserScopedData(driveUser);
+        const driveRes = await pullUserDataFromGoogleDrive(driveUser);
+        if (!driveRes.success || driveRes.action === 'NO_CHANGE') {
+          saveUserScopedData(driveUser);
+        }
+
+        return {
+          success: true,
+          restoredFromDrive: driveRes.success && driveRes.action === 'RESTORED',
+        };
       },
 
       logout: () => {

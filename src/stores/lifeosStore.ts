@@ -26,6 +26,7 @@ import { generateLocalizedWeeklyMealPlan, AiGenerationOptions } from '@/services
 import { api } from '@/services/apiClient';
 import { useMasteryStore } from './masteryStore';
 import { useAuthStore } from './authStore';
+import { usePreferencesStore } from './preferencesStore';
 
 const DEFAULT_USER_INPUTS: UserAdaptiveInputs = {
   age: '',
@@ -171,7 +172,12 @@ export const useLifeOSStore = create<LifeOSState>()(
       isLoading: false,
 
       fetchLifeOSData: async () => {
-        if (useAuthStore.getState().isDemoMode) return;
+        if (
+          usePreferencesStore.getState().storageMode !== 'QUANTRA_CLOUD' ||
+          useAuthStore.getState().isDemoMode
+        ) {
+          return;
+        }
         try {
           set({ isLoading: true });
           const res = await api.lifeos.fetchData();

@@ -39,6 +39,7 @@ import { api, hasAuthToken } from '@/services/apiClient';
 import { useMasteryStore } from './masteryStore';
 import { useAuthStore } from './authStore';
 import { useLifeOSStore } from './lifeosStore';
+import { usePreferencesStore } from './preferencesStore';
 
 export type NavigationTab =
   | 'dashboard'
@@ -1121,7 +1122,13 @@ export const useFinanceStore = create<FinanceState>()(
       },
 
       syncWithBackend: async () => {
-        if (!hasAuthToken() || useAuthStore.getState().isDemoMode) return;
+        if (
+          usePreferencesStore.getState().storageMode !== 'QUANTRA_CLOUD' ||
+          !hasAuthToken() ||
+          useAuthStore.getState().isDemoMode
+        ) {
+          return;
+        }
         try {
           const res = await api.portfolio.fetchData();
           if (res && res.success && res.data) {

@@ -1,8 +1,20 @@
 import { useFinanceStore } from '@/stores/financeStore';
 import { useLifeOSStore } from '@/stores/lifeosStore';
 import { useAuthStore, UserProfile } from '@/stores/authStore';
+import { usePreferencesStore, StorageMode } from '@/stores/preferencesStore';
 import { api, hasAuthToken } from '@/services/apiClient';
 import { useMasteryStore } from '@/stores/masteryStore';
+import {
+  QuantraVaultPayload,
+  writeLocalDeviceVault,
+  readLocalDeviceVault,
+  deleteLocalDeviceVault,
+} from '@/services/localVaultService';
+import {
+  pushVaultToGoogleDrive,
+  pullVaultFromGoogleDrive,
+  DriveSyncResult,
+} from '@/services/googleDriveStorage';
 import {
   INITIAL_ASSETS,
   INITIAL_TRANSACTIONS,
@@ -24,25 +36,30 @@ export function getUserStorageKey(user: { id?: string; email?: string } | null):
 
 let isClearing = false;
 let cloudSyncTimeout: any = null;
+let driveSyncTimeout: any = null;
 
-/**
- * Pushes the complete in-memory state of Finance & LifeOS stores to the user's remote cloud database.
- */
-export async function syncUserDataToCloud(user: UserProfile | null): Promise<void> {
-  if (!user || !user.email || !hasAuthToken()) return;
-  const isDemo =
+function isDemoUserProfile(user: UserProfile | null): boolean {
+  if (!user) return false;
+  return (
     user.id === 'demo_varun_senthil_kumar' ||
     user.id === 'demo_guest_investor' ||
     user.email === 'varun@quantra.io' ||
     user.email === 'investor@quantra.io' ||
-    useAuthStore.getState().isDemoMode;
-  if (isDemo || isClearing) return;
+    useAuthStore.getState().isDemoMode
+  );
+}
 
-  try {
-    const finState = useFinanceStore.getState();
-    const lifeState = useLifeOSStore.getState();
+export function buildCurrentVaultPayload(user: UserProfile | null): QuantraVaultPayload {
+  const finState = useFinanceStore.getState();
+  const lifeState = useLifeOSStore.getState();
+  const prefs = usePreferencesStore.getState();
 
-    const financeData = {
+  return {
+    schemaVersion: 1,
+    updatedAt: new Date().toISOString(),
+    deviceId: prefs.deviceId || 'local_device',
+    userEmail: user?.email || 'local@quantra.device',
+    financeState: {
       assets: finState.assets,
       transactions: finState.transactions,
       expenses: finState.expenses,
@@ -58,9 +75,8 @@ export async function syncUserDataToCloud(user: UserProfile | null): Promise<voi
       currency: finState.currency,
       aiMessages: finState.aiMessages,
       bills: finState.bills,
-    };
-
-    const lifeosData = {
+    },
+    lifeosState: {
       tasks: lifeState.tasks,
       wellness: lifeState.wellness,
       workoutSessions: lifeState.workoutSessions,
@@ -76,31 +92,126 @@ export async function syncUserDataToCloud(user: UserProfile | null): Promise<voi
       activeBlueprint: lifeState.activeBlueprint,
       userLocation: lifeState.userLocation,
       weeklyMealPlan: lifeState.weeklyMealPlan,
-    };
+    },
+  };
+}
 
+function sanitizeFinanceState(parsedFin: Record<string, any>): Record<string, any> {
+  if (parsedFin.debts && Array.isArray(parsedFin.debts)) {
+    parsedFin.debts = parsedFin.debts.filter((d: any) => d.id !== 'debt_hdfc_home_1');
+  }
+  if (parsedFin.policies && Array.isArray(parsedFin.policies)) {
+    parsedFin.policies = parsedFin.policies.filter(
+      (p: any) => p.id !== 'pol_hdfc_ergo_optima' && p.id !== 'pol_tata_aia_term'
+    );
+  }
+  if (parsedFin.goals && Array.isArray(parsedFin.goals)) {
+    parsedFin.goals = parsedFin.goals.filter(
+      (g: any) =>
+        g.id !== 'goal_emergency_fund' &&
+        g.id !== 'goal_dream_home' &&
+        g.id !== 'goal_child_edu'
+    );
+  }
+  if (parsedFin.calendarEvents && Array.isArray(parsedFin.calendarEvents)) {
+    parsedFin.calendarEvents = parsedFin.calendarEvents.filter(
+      (e: any) => e.id !== 'cev_sip_nifty50_01'
+    );
+  }
+  return parsedFin;
+}
+
+function sanitizeLifeOSState(parsedLife: Record<string, any>): Record<string, any> {
+  if (
+    parsedLife.emergencyInfo &&
+    (parsedLife.emergencyInfo.primaryContactName === 'Jane S T' ||
+      parsedLife.emergencyInfo.physicianName === 'Dr. Arvind Sharma (MD)')
+  ) {
+    parsedLife.emergencyInfo = null;
+  }
+  if (
+    parsedLife.userInputs &&
+    parsedLife.userInputs.age === 29 &&
+    parsedLife.userInputs.heightCm === 175 &&
+    parsedLife.userInputs.weightKg === 74
+  ) {
+    parsedLife.userInputs = {
+      age: '',
+      gender: '',
+      heightCm: '',
+      weightKg: '',
+      fitnessGoal: '',
+      intensityLevel: '',
+      dietaryPreference: '',
+      workHoursPerDay: '',
+      riskProfile: '',
+    };
+  }
+  if (
+    parsedLife.wellness &&
+    parsedLife.wellness.heightCm === 175 &&
+    parsedLife.wellness.weightKg === 70
+  ) {
+    parsedLife.wellness.heightCm = 0;
+    parsedLife.wellness.weightKg = 0;
+    parsedLife.wellness.targetWeightKg = 0;
+  }
+  return parsedLife;
+}
+
+export async function hydrateStoresFromVault(
+  user: UserProfile | null,
+  payload: QuantraVaultPayload
+): Promise<void> {
+  if (!user || !user.email) return;
+  const userKey = getUserStorageKey(user);
+
+  isClearing = true;
+  try {
+    if (payload.financeState && typeof payload.financeState === 'object') {
+      useFinanceStore.setState(sanitizeFinanceState({ ...payload.financeState }));
+    }
+    if (payload.lifeosState && typeof payload.lifeosState === 'object') {
+      useLifeOSStore.setState(sanitizeLifeOSState({ ...payload.lifeosState }));
+    }
+    useMasteryStore.getState().syncWithActualUserData();
+    await writeLocalDeviceVault(userKey, payload);
+  } finally {
+    isClearing = false;
+  }
+}
+
+/**
+ * Pushes the complete in-memory state of Finance & LifeOS stores to Quantra Cloud DB
+ * (only active when storageMode === 'QUANTRA_CLOUD').
+ */
+export async function syncUserDataToCloud(user: UserProfile | null): Promise<void> {
+  if (!user || !user.email || !hasAuthToken()) return;
+  if (usePreferencesStore.getState().storageMode !== 'QUANTRA_CLOUD') return;
+  if (isDemoUserProfile(user) || isClearing) return;
+
+  try {
+    const payload = buildCurrentVaultPayload(user);
     await api.userSync.pushRemoteState({
-      financeState: financeData,
-      lifeosState: lifeosData,
+      financeState: payload.financeState,
+      lifeosState: payload.lifeosState,
     });
-    console.log('[UserStorage] Successfully synced state to cloud for user:', user.email);
+    usePreferencesStore.getState().setSyncStatus({
+      lastSyncedAt: new Date().toISOString(),
+      lastSyncError: null,
+    });
   } catch (err) {
     console.warn('[UserStorage] Cloud sync deferred or failed:', err);
   }
 }
 
 /**
- * Pulls the latest cloud state for the authenticated user and hydrates in-memory stores.
- * Guarantees cross-device persistence (e.g. Mobile App to Desktop Laptop).
+ * Pulls the latest cloud state from Quantra Cloud DB when storageMode === 'QUANTRA_CLOUD'.
  */
 export async function pullUserDataFromCloud(user: UserProfile | null): Promise<boolean> {
   if (!user || !user.email || !hasAuthToken()) return false;
-  const isDemo =
-    user.id === 'demo_varun_senthil_kumar' ||
-    user.id === 'demo_guest_investor' ||
-    user.email === 'varun@quantra.io' ||
-    user.email === 'investor@quantra.io' ||
-    useAuthStore.getState().isDemoMode;
-  if (isDemo || isClearing) return false;
+  if (usePreferencesStore.getState().storageMode !== 'QUANTRA_CLOUD') return false;
+  if (isDemoUserProfile(user) || isClearing) return false;
 
   try {
     const res = await api.userSync.fetchRemoteState();
@@ -108,23 +219,24 @@ export async function pullUserDataFromCloud(user: UserProfile | null): Promise<b
       const { financeState, lifeosState } = res.data;
       const userKey = getUserStorageKey(user);
 
-      // Guard against auto-save re-triggering while hydrating from remote cloud
       isClearing = true;
       try {
         if (financeState && typeof financeState === 'object') {
           useFinanceStore.setState(financeState);
-          localStorage.setItem(`${userKey}_finance`, JSON.stringify(financeState));
         }
         if (lifeosState && typeof lifeosState === 'object') {
           useLifeOSStore.setState(lifeosState);
-          localStorage.setItem(`${userKey}_lifeos`, JSON.stringify(lifeosState));
         }
         useMasteryStore.getState().syncWithActualUserData();
+        await writeLocalDeviceVault(userKey, buildCurrentVaultPayload(user));
+        usePreferencesStore.getState().setSyncStatus({
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncError: null,
+        });
       } finally {
         isClearing = false;
       }
 
-      console.log('[UserStorage] Successfully restored remote cloud state for user:', user.email);
       return true;
     }
   } catch (err) {
@@ -134,66 +246,62 @@ export async function pullUserDataFromCloud(user: UserProfile | null): Promise<b
 }
 
 /**
- * Saves current in-memory state of Finance and LifeOS stores to the user's isolated storage
+ * Pulls the latest user vault from personal Google Drive `appDataFolder`.
+ */
+export async function pullUserDataFromGoogleDrive(
+  user: UserProfile | null,
+  passphrase?: string
+): Promise<DriveSyncResult> {
+  if (!user || isDemoUserProfile(user) || isClearing) {
+    return { success: false, action: 'NO_CHANGE' };
+  }
+
+  const res = await pullVaultFromGoogleDrive(passphrase);
+  if (res.success && res.remotePayload) {
+    await hydrateStoresFromVault(user, res.remotePayload);
+  }
+  return res;
+}
+
+/**
+ * Saves current in-memory state of Finance and LifeOS stores to the active storage target:
+ * - Always persists to durable native Device Storage + localStorage cache
+ * - If GOOGLE_DRIVE: debounced push to Google Drive `appDataFolder`
+ * - If QUANTRA_CLOUD: debounced push to `/api/user/sync-state`
  */
 export function saveUserScopedData(user: UserProfile | null): void {
   if (!user || !user.email) return;
   const userKey = getUserStorageKey(user);
-  const isDemo =
-    user.id === 'demo_varun_senthil_kumar' ||
-    user.id === 'demo_guest_investor' ||
-    user.email === 'varun@quantra.io' ||
-    user.email === 'investor@quantra.io' ||
-    useAuthStore.getState().isDemoMode;
+  const isDemo = isDemoUserProfile(user);
+  const prefs = usePreferencesStore.getState();
 
   try {
-    const finState = useFinanceStore.getState();
-    const lifeState = useLifeOSStore.getState();
+    const payload = buildCurrentVaultPayload(user);
+    void writeLocalDeviceVault(userKey, payload);
 
-    const financeData = {
-      assets: finState.assets,
-      transactions: finState.transactions,
-      expenses: finState.expenses,
-      incomes: finState.incomes,
-      calendarEvents: finState.calendarEvents,
-      debts: finState.debts,
-      policies: finState.policies,
-      goals: finState.goals,
-      emergencyTargetMonths: finState.emergencyTargetMonths,
-      monthlyNetIncome: (finState as any).monthlyNetIncome || 0,
-      monthlyLivingAllocation: (finState as any).monthlyLivingAllocation || 0,
-      history: finState.history,
-      currency: finState.currency,
-      aiMessages: finState.aiMessages,
-      bills: finState.bills,
-    };
+    if (isDemo || isClearing) return;
 
-    const lifeosData = {
-      tasks: lifeState.tasks,
-      wellness: lifeState.wellness,
-      workoutSessions: lifeState.workoutSessions,
-      mealLogs: lifeState.mealLogs,
-      habits: lifeState.habits,
-      focusSessions: lifeState.focusSessions,
-      learningItems: lifeState.learningItems,
-      learningBooks: lifeState.learningBooks,
-      documents: lifeState.documents,
-      emergencyInfo: lifeState.emergencyInfo,
-      adminChecklists: lifeState.adminChecklists,
-      userInputs: lifeState.userInputs,
-      activeBlueprint: lifeState.activeBlueprint,
-      userLocation: lifeState.userLocation,
-      weeklyMealPlan: lifeState.weeklyMealPlan,
-    };
+    if (prefs.storageMode === 'LOCAL_ONLY') {
+      prefs.setSyncStatus({
+        lastSyncedAt: payload.updatedAt,
+        lastSyncError: null,
+        pendingDriveSync: false,
+      });
+      return;
+    }
 
-    localStorage.setItem(`${userKey}_finance`, JSON.stringify(financeData));
-    localStorage.setItem(`${userKey}_lifeos`, JSON.stringify(lifeosData));
+    if (prefs.storageMode === 'GOOGLE_DRIVE') {
+      if (driveSyncTimeout) clearTimeout(driveSyncTimeout);
+      driveSyncTimeout = setTimeout(() => {
+        void pushVaultToGoogleDrive(buildCurrentVaultPayload(user));
+      }, 1500);
+      return;
+    }
 
-    // Debounced asynchronous push to remote cloud for cross-device synchronization
-    if (hasAuthToken() && !isDemo && !isClearing) {
+    if (prefs.storageMode === 'QUANTRA_CLOUD' && hasAuthToken()) {
       if (cloudSyncTimeout) clearTimeout(cloudSyncTimeout);
       cloudSyncTimeout = setTimeout(() => {
-        syncUserDataToCloud(user);
+        void syncUserDataToCloud(user);
       }, 1200);
     }
   } catch (err) {
@@ -202,18 +310,113 @@ export function saveUserScopedData(user: UserProfile | null): void {
 }
 
 /**
+ * Manually forces an immediate sync for the active storage provider.
+ */
+export async function syncActiveStorageNow(
+  user: UserProfile | null,
+  passphrase?: string
+): Promise<{ success: boolean; message: string }> {
+  if (!user) return { success: false, message: 'No active user session.' };
+  const userKey = getUserStorageKey(user);
+  const prefs = usePreferencesStore.getState();
+  const payload = buildCurrentVaultPayload(user);
+
+  await writeLocalDeviceVault(userKey, payload);
+
+  if (prefs.storageMode === 'LOCAL_ONLY') {
+    prefs.setSyncStatus({
+      lastSyncedAt: payload.updatedAt,
+      lastSyncError: null,
+      pendingDriveSync: false,
+    });
+    return { success: true, message: 'Saved securely to this device.' };
+  }
+
+  if (prefs.storageMode === 'GOOGLE_DRIVE') {
+    const res = await pushVaultToGoogleDrive(payload, passphrase);
+    return {
+      success: res.success,
+      message:
+        res.message ||
+        (res.success
+          ? 'Synced securely to your personal Google Drive.'
+          : 'Google Drive sync could not complete.'),
+    };
+  }
+
+  if (prefs.storageMode === 'QUANTRA_CLOUD') {
+    await syncUserDataToCloud(user);
+    return { success: true, message: 'Synced to Quantra Cloud.' };
+  }
+
+  return { success: false, message: 'Unknown storage mode.' };
+}
+
+/**
+ * Switches the user's preferred storage location and migrates current data cleanly.
+ */
+export async function switchStorageModeWithMigration(
+  user: UserProfile | null,
+  nextMode: StorageMode,
+  passphrase?: string
+): Promise<{ success: boolean; message: string }> {
+  if (!user) return { success: false, message: 'Sign in first to change storage settings.' };
+  const prefs = usePreferencesStore.getState();
+  const userKey = getUserStorageKey(user);
+  const currentPayload = buildCurrentVaultPayload(user);
+
+  await writeLocalDeviceVault(userKey, currentPayload);
+  prefs.setStorageMode(nextMode, true);
+
+  if (nextMode === 'LOCAL_ONLY') {
+    prefs.setSyncStatus({
+      lastSyncedAt: currentPayload.updatedAt,
+      lastSyncError: null,
+      pendingDriveSync: false,
+    });
+    return {
+      success: true,
+      message: 'Switched to Device-Only Vault. All your data is stored locally on this device.',
+    };
+  }
+
+  if (nextMode === 'GOOGLE_DRIVE') {
+    const res = await pushVaultToGoogleDrive(currentPayload, passphrase);
+    if (res.success) {
+      return {
+        success: true,
+        message: 'Switched to Personal Google Drive and backed up your current data.',
+      };
+    }
+    return {
+      success: false,
+      message:
+        res.message ||
+        'Switched to Google Drive mode. Connect your Google account below to complete initial upload.',
+    };
+  }
+
+  // QUANTRA_CLOUD
+  if (!hasAuthToken()) {
+    return {
+      success: false,
+      message: 'Quantra Cloud requires signing in with a Quantra Cloud email & password.',
+    };
+  }
+  await syncUserDataToCloud(user);
+  return {
+    success: true,
+    message: 'Switched to Quantra Cloud and uploaded your current data.',
+  };
+}
+
+/**
  * Loads the user's isolated storage into active in-memory stores.
- * If user has no previous data, initializes a clean, empty â‚¹0 slate.
  */
 export function loadUserScopedData(user: UserProfile | null): void {
   if (!user || !user.email) return;
   const userKey = getUserStorageKey(user);
-  const isDemo =
-    user.id === 'demo_varun_senthil_kumar' ||
-    user.id === 'demo_guest_investor' ||
-    user.email === 'varun@quantra.io' ||
-    user.email === 'investor@quantra.io' ||
-    useAuthStore.getState().isDemoMode;
+  const isDemo = isDemoUserProfile(user);
 
   if (isDemo) {
     useFinanceStore.setState({
@@ -283,7 +486,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           status: 'TODO',
           badgeLabel: 'High Priority',
           time: '11:00 AM',
-          iconSymbol: 'â‚¹',
+          iconSymbol: '₹',
         },
         {
           id: 'task_demo_2',
@@ -293,7 +496,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           status: 'COMPLETED',
           badgeLabel: 'Done',
           time: '07:30 AM',
-          iconSymbol: 'â™¡',
+          iconSymbol: '♡',
         },
         {
           id: 'task_demo_3',
@@ -303,7 +506,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           status: 'TODO',
           badgeLabel: '2.25L / 3L',
           time: '02:00 PM',
-          iconSymbol: 'â™¡',
+          iconSymbol: '♡',
         },
         {
           id: 'task_demo_4',
@@ -313,7 +516,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           status: 'TODO',
           badgeLabel: 'In Progress',
           time: '05:30 PM',
-          iconSymbol: 'â–§',
+          iconSymbol: '§',
         },
         {
           id: 'task_demo_5',
@@ -323,7 +526,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           status: 'COMPLETED',
           badgeLabel: 'Archived',
           time: 'Yesterday',
-          iconSymbol: 'â—‡',
+          iconSymbol: '◇',
         },
       ],
       habits: [
@@ -333,7 +536,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           category: 'ANYTIME',
           streakCount: 14,
           isCompletedToday: false,
-          icon: 'ðŸ’§',
+          icon: '💧',
         },
         {
           id: 'hbt_2',
@@ -341,7 +544,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           category: 'MORNING',
           streakCount: 8,
           isCompletedToday: true,
-          icon: 'âš¡',
+          icon: '⚡',
         },
         {
           id: 'hbt_3',
@@ -349,7 +552,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
           category: 'EVENING',
           streakCount: 6,
           isCompletedToday: true,
-          icon: 'â‚¹',
+          icon: '₹',
         },
         {
           id: 'hbt_4',
@@ -357,96 +560,52 @@ export function loadUserScopedData(user: UserProfile | null): void {
           category: 'AFTERNOON',
           streakCount: 21,
           isCompletedToday: false,
-          icon: 'ðŸ“š',
+          icon: '📚',
         },
       ],
     });
 
-    const mastery = useMasteryStore.getState();
-    mastery.syncWithActualUserData();
-
+    useMasteryStore.getState().syncWithActualUserData();
     return;
   }
 
   try {
+    // 1. Immediate synchronous hydration from localStorage cache
     const rawFin = localStorage.getItem(`${userKey}_finance`);
     const rawLife = localStorage.getItem(`${userKey}_lifeos`);
 
     if (rawFin) {
-      const parsedFin = JSON.parse(rawFin);
-      // Sanitize legacy mock defaults so no user starts with hardcoded mock debts/policies/calendar
-      if (parsedFin.debts && Array.isArray(parsedFin.debts)) {
-        parsedFin.debts = parsedFin.debts.filter((d: any) => d.id !== 'debt_hdfc_home_1');
-      }
-      if (parsedFin.policies && Array.isArray(parsedFin.policies)) {
-        parsedFin.policies = parsedFin.policies.filter((p: any) => p.id !== 'pol_hdfc_ergo_optima' && p.id !== 'pol_tata_aia_term');
-      }
-      if (parsedFin.goals && Array.isArray(parsedFin.goals)) {
-        parsedFin.goals = parsedFin.goals.filter((g: any) => g.id !== 'goal_emergency_fund' && g.id !== 'goal_dream_home' && g.id !== 'goal_child_edu');
-      }
-      if (parsedFin.calendarEvents && Array.isArray(parsedFin.calendarEvents)) {
-        parsedFin.calendarEvents = parsedFin.calendarEvents.filter((e: any) => e.id !== 'cev_sip_nifty50_01');
-      }
-      useFinanceStore.setState(parsedFin);
+      useFinanceStore.setState(sanitizeFinanceState(JSON.parse(rawFin)));
     } else {
-      // Clean slate for new user
       try {
         localStorage.removeItem('finance-storage');
-      } catch (e) {}
+      } catch {}
       useFinanceStore.getState().resetToFreshPortfolio(user.fullName);
     }
 
     if (rawLife) {
-      const parsedLife = JSON.parse(rawLife);
-      // Sanitize legacy mock emergency info
-      if (
-        parsedLife.emergencyInfo &&
-        (parsedLife.emergencyInfo.primaryContactName === 'Jane S T' ||
-          parsedLife.emergencyInfo.physicianName === 'Dr. Arvind Sharma (MD)')
-      ) {
-        parsedLife.emergencyInfo = null;
-      }
-      // Sanitize legacy mock defaults so no user starts with hardcoded biometric data
-      if (
-        parsedLife.userInputs &&
-        parsedLife.userInputs.age === 29 &&
-        parsedLife.userInputs.heightCm === 175 &&
-        parsedLife.userInputs.weightKg === 74
-      ) {
-        parsedLife.userInputs = {
-          age: '',
-          gender: '',
-          heightCm: '',
-          weightKg: '',
-          fitnessGoal: '',
-          intensityLevel: '',
-          dietaryPreference: '',
-          workHoursPerDay: '',
-          riskProfile: '',
-        };
-      }
-      if (
-        parsedLife.wellness &&
-        parsedLife.wellness.heightCm === 175 &&
-        parsedLife.wellness.weightKg === 70
-      ) {
-        parsedLife.wellness.heightCm = 0;
-        parsedLife.wellness.weightKg = 0;
-        parsedLife.wellness.targetWeightKg = 0;
-      }
-      useLifeOSStore.setState(parsedLife);
+      useLifeOSStore.setState(sanitizeLifeOSState(JSON.parse(rawLife)));
     } else {
-      // Clean slate for new user
       try {
         localStorage.removeItem('lifeos-storage');
-      } catch (e) {}
+      } catch {}
       useLifeOSStore.getState().resetToFreshState();
     }
     useMasteryStore.getState().syncWithActualUserData();
 
-    // Cross-device synchronization: asynchronously pull latest remote cloud state
-    if (hasAuthToken() && !isDemo && !isClearing) {
-      pullUserDataFromCloud(user);
+    // 2. Async durable check against native Capacitor Filesystem (in case WebView localStorage was cleared)
+    void readLocalDeviceVault(userKey).then((nativeVault) => {
+      if (nativeVault && !rawFin && !rawLife) {
+        void hydrateStoresFromVault(user, nativeVault);
+      }
+    });
+
+    // 3. Remote sync strictly gated by user's selected storageMode
+    const mode = usePreferencesStore.getState().storageMode;
+    if (mode === 'GOOGLE_DRIVE' && !isClearing) {
+      void pullUserDataFromGoogleDrive(user);
+    } else if (mode === 'QUANTRA_CLOUD' && hasAuthToken() && !isClearing) {
+      void pullUserDataFromCloud(user);
     }
   } catch (err) {
     console.error('[UserStorage] Failed to load user-scoped data:', err);
@@ -456,11 +615,7 @@ export function loadUserScopedData(user: UserProfile | null): void {
 }
 
 /**
- * Fully wipes and resets ALL data for the given user:
- * 1. Resets in-memory Finance store (assets, txns, expenses, incomes, debts, policies, goals, calendar)
- * 2. Resets in-memory LifeOS store (tasks, habits, documents, emergencyInfo, checklists, wellness, meals, workouts)
- * 3. Removes stored keys from localStorage for this user and saves empty clean state
- * 4. Calls backend API reset (/api/portfolio/reset) if authenticated
+ * Fully wipes and resets ALL data for the given user.
  */
 export function resetAllUserData(user: UserProfile | null): void {
   isClearing = true;
@@ -470,17 +625,17 @@ export function resetAllUserData(user: UserProfile | null): void {
 
     if (user && user.email) {
       const userKey = getUserStorageKey(user);
-      try {
-        localStorage.removeItem(`${userKey}_finance`);
-        localStorage.removeItem(`${userKey}_lifeos`);
-      } catch (e) {
-        console.warn('[UserStorage] Failed to clear local storage:', e);
-      }
+      void deleteLocalDeviceVault(userKey);
       saveUserScopedData(user);
     }
 
-    if (hasAuthToken()) {
-      api.portfolio.resetToFresh().catch((err) => console.debug('[SQLite Sync] Reset portfolio backend:', err));
+    if (
+      usePreferencesStore.getState().storageMode === 'QUANTRA_CLOUD' &&
+      hasAuthToken()
+    ) {
+      api.portfolio
+        .resetToFresh()
+        .catch((err) => console.debug('[SQLite Sync] Reset portfolio backend:', err));
     }
   } finally {
     isClearing = false;
@@ -496,9 +651,7 @@ export function clearActiveUserStores(): void {
     try {
       localStorage.removeItem('finance-storage');
       localStorage.removeItem('lifeos-storage');
-    } catch (e) {
-      // ignore in environments without localStorage
-    }
+    } catch {}
     useFinanceStore.getState().resetToFreshPortfolio('');
     useLifeOSStore.getState().resetToFreshState();
     useMasteryStore.getState().resetToFreshState();
@@ -510,7 +663,7 @@ export function clearActiveUserStores(): void {
 let autoSaveInitialized = false;
 
 /**
- * Automatically subscribes to store changes and persists them to the active user's key
+ * Automatically subscribes to store changes and flushes pending Google Drive syncs when online.
  */
 export function initUserStorageAutoSave(): void {
   if (autoSaveInitialized) return;
@@ -531,4 +684,20 @@ export function initUserStorageAutoSave(): void {
       saveUserScopedData(auth.user);
     }
   });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => {
+      const prefs = usePreferencesStore.getState();
+      const auth = useAuthStore.getState();
+      if (
+        prefs.storageMode === 'GOOGLE_DRIVE' &&
+        prefs.pendingDriveSync &&
+        auth.isAuthenticated &&
+        auth.user &&
+        !isDemoUserProfile(auth.user)
+      ) {
+        void pushVaultToGoogleDrive(buildCurrentVaultPayload(auth.user));
+      }
+    });
+  }
 }

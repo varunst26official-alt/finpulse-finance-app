@@ -3,6 +3,8 @@ import { useAuthStore } from '@/stores/authStore';
 import { useFinanceStore } from '@/stores/financeStore';
 import { useLifeOSStore } from '@/stores/lifeosStore';
 import { useTourStore } from '@/stores/tourStore';
+import { usePreferencesStore } from '@/stores/preferencesStore';
+import { DataSettingsModal } from '@/components/settings/DataSettingsModal';
 import { Currency } from '@/types/finance';
 import { CURRENCY_CONFIGS } from '@/utils/formatters';
 import { QuantraLogo } from '@/components/ui/QuantraLogo';
@@ -16,6 +18,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   Compass,
+  HardDrive,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -24,8 +27,10 @@ export const LifeOSHeader: React.FC = () => {
   const { currency, setCurrency, resetToFreshPortfolio } = useFinanceStore();
   const { setIsAiModalOpen, setCurrentSection } = useLifeOSStore();
   const { startTour, resetTour } = useTourStore();
+  const { storageMode } = usePreferencesStore();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
+  const [isDataSettingsOpen, setIsDataSettingsOpen] = useState(false);
   const isSuperAdmin = user?.email?.toLowerCase().trim() === 'admin@quantra.io';
 
   const userInitials = user?.fullName
@@ -203,6 +208,27 @@ export const LifeOSHeader: React.FC = () => {
                   {!isSuperAdmin && (
                     <>
                       <button
+                        data-testid="open-data-settings-btn"
+                        onClick={() => {
+                          setIsProfileOpen(false);
+                          setIsDataSettingsOpen(true);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-slate-700 hover:bg-[#f5f7fb] transition-all cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <span className="flex items-center gap-2">
+                          <HardDrive className="w-3.5 h-3.5 text-[#17365d]" />
+                          <span>Data & Storage Settings</span>
+                        </span>
+                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                          {storageMode === 'LOCAL_ONLY'
+                            ? 'Device'
+                            : storageMode === 'GOOGLE_DRIVE'
+                            ? 'Drive'
+                            : 'Cloud'}
+                        </span>
+                      </button>
+
+                      <button
                         onClick={() => {
                           setIsProfileOpen(false);
                           resetTour();
@@ -244,6 +270,12 @@ export const LifeOSHeader: React.FC = () => {
           </AnimatePresence>
         </div>
       </div>
+
+      {/* Data & Storage Settings Bottom Sheet / Modal */}
+      <DataSettingsModal
+        isOpen={isDataSettingsOpen}
+        onClose={() => setIsDataSettingsOpen(false)}
+      />
     </header>
   );
 };
