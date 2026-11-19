@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { createPortal } from 'react-dom';
+import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import {
   X,
   HardDrive,
@@ -12,7 +13,6 @@ import {
   Lock,
   CheckCircle2,
   AlertCircle,
-  KeyRound,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { usePreferencesStore, StorageMode } from '@/stores/preferencesStore';
@@ -31,8 +31,6 @@ import {
   parseImportedBackup,
 } from '@/services/localVaultService';
 import {
-  connectDriveWithAccessToken,
-  getConfiguredGoogleClientId,
   hasValidDriveToken,
   startGoogleDriveOAuthFlow,
 } from '@/services/googleDriveStorage';
@@ -51,13 +49,12 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
     pendingDriveSync,
     encryptionEnabled,
     googleDriveEmail,
-    customGoogleClientId,
     setEncryptionEnabled,
-    setCustomGoogleClientId,
     clearGoogleDriveAuth,
   } = usePreferencesStore();
 
   const { overlayProps, contentProps } = useModalDismiss(isOpen, onClose, 'data-settings');
+  const dragControls = useDragControls();
 
   const [stats, setStats] = useState<LocalVaultStats | null>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -65,9 +62,6 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
 
   // Backup / Encryption Passphrase
   const [passphrase, setPassphrase] = useState('');
-  const [showDriveAdvanced, setShowDriveAdvanced] = useState(false);
-  const [manualTokenInput, setManualTokenInput] = useState('');
-  const [clientIdInput, setClientIdInput] = useState(customGoogleClientId || '');
   const [pendingImportText, setPendingImportText] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -124,36 +118,24 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
   };
 
   const handleConnectDriveOAuth = async () => {
-    setStatusMessage(null);
-    if (clientIdInput.trim() !== (customGoogleClientId || '')) {
-      setCustomGoogleClientId(clientIdInput.trim() || null);
-    }
-    const res = await startGoogleDriveOAuthFlow();
-    if (!res.launched) {
-      setShowDriveAdvanced(true);
-      setStatusMessage({
-        type: 'info',
-        text: 'Add your Google OAuth Client ID or paste an OAuth Access Token below to link Google Drive.',
-      });
-    }
-  };
-
-  const handleConnectManualToken = async () => {
-    if (!manualTokenInput.trim()) return;
     setIsBusy(true);
     setStatusMessage(null);
     try {
-      const res = await connectDriveWithAccessToken(manualTokenInput.trim());
-      if (res.success) {
-        setManualTokenInput('');
+      const res = await startGoogleDriveOAuthFlow();
+      if (!res.success) {
+        setStatusMessage({
+          type: 'error',
+          text: res.error || 'Could not connect Google Drive.',
+        });
+        return;
+      }
+      if (res.email) {
         setStatusMessage({
           type: 'success',
           text: `Connected Google Drive (${res.email}). Syncing your vault now...`,
         });
         await switchStorageModeWithMigration(user, 'GOOGLE_DRIVE', passphrase || undefined);
         await refreshStats();
-      } else {
-        setStatusMessage({ type: 'error', text: res.error || 'Failed to verify Drive token.' });
       }
     } finally {
       setIsBusy(false);
@@ -226,9 +208,8 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
   };
 
   const driveConnected = hasValidDriveToken();
-  const hasClientId = Boolean(getConfiguredGoogleClientId() || clientIdInput.trim());
 
-  return (
+  const modalContent = (
     <AnimatePresence>
       {isOpen && (
         <motion.div
@@ -236,24 +217,40 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           {...overlayProps}
-          className="fixed inset-0 z-[80] bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <motion.div
             initial={{ y: '100%', opacity: 0.9 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0.9 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+            drag="y"
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0 }}
+            dragElastic={{ top: 0, bottom: 0.45 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 90 || info.velocity.y > 450) {
+                onClose();
+              }
+            }}
             {...contentProps}
             data-testid="data-settings-modal"
             className="w-full sm:max-w-lg max-h-[92dvh] bg-white rounded-t-[28px] sm:rounded-3xl shadow-2xl border border-[#e4e9f1] flex flex-col overflow-hidden pb-safe-bottom"
           >
             {/* Mobile Drag Handle */}
-            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300" />
+            <div
+              onPointerDown={(e) => dragControls.start(e)}
+              className="sm:hidden flex justify-center pt-3 pb-1.5 shrink-0 touch-none cursor-grab active:cursor-grabbing"
+            >
+              <div className="w-12 h-1.5 rounded-full bg-slate-300" />
             </div>
 
             {/* Header */}
-            <div className="px-5 py-3.5 sm:py-4 border-b border-[#e4e9f1] flex items-center justify-between bg-gradient-to-r from-[#17365d] to-[#234a7c] text-white shrink-0">
+            <div
+              onPointerDown={(e) => dragControls.start(e)}
+              className="px-5 py-3.5 sm:py-4 border-b border-[#e4e9f1] flex items-center justify-between bg-gradient-to-r from-[#17365d] to-[#234a7c] text-white shrink-0 touch-none sm:touch-auto"
+            >
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
                   <HardDrive className="w-4 h-4 text-amber-300" />
@@ -269,6 +266,7 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
               </div>
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={onClose}
                 aria-label="Close Data Settings"
                 className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
@@ -278,7 +276,7 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
             </div>
 
             {/* Scrollable Body */}
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+            <div className="p-4 sm:p-5 pb-[max(2.25rem,env(safe-area-inset-bottom,0px))] sm:pb-6 overflow-y-auto overscroll-contain space-y-4 text-xs">
               {/* Status Alert */}
               {statusMessage && (
                 <div
@@ -481,49 +479,13 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
 
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={handleConnectDriveOAuth}
-                      className="py-2 px-3 rounded-xl bg-white border border-blue-300 text-blue-800 font-bold hover:bg-blue-100/60 cursor-pointer"
+                      className="py-2 px-3 rounded-xl bg-white border border-blue-300 text-blue-800 font-bold hover:bg-blue-100/60 cursor-pointer disabled:opacity-50"
                     >
-                      {driveConnected ? 'Re-authorize' : hasClientId ? 'Connect Google' : 'Configure OAuth'}
+                      {driveConnected ? 'Reconnect Google' : 'Connect Google'}
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowDriveAdvanced(!showDriveAdvanced)}
-                    className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer flex items-center gap-1"
-                  >
-                    <KeyRound className="w-3 h-3" />
-                    <span>{showDriveAdvanced ? 'Hide OAuth / Token Setup' : 'OAuth Client ID / Token Setup'}</span>
-                  </button>
-
-                  {showDriveAdvanced && (
-                    <div className="space-y-2 pt-1 border-t border-blue-200/70">
-                      <input
-                        type="text"
-                        placeholder="Google OAuth Client ID (optional)"
-                        value={clientIdInput}
-                        onChange={(e) => setClientIdInput(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-[11px] font-mono text-slate-800"
-                      />
-                      <div className="flex gap-2">
-                        <input
-                          type="password"
-                          placeholder="Or paste OAuth Access Token (drive.appdata)"
-                          value={manualTokenInput}
-                          onChange={(e) => setManualTokenInput(e.target.value)}
-                          className="flex-1 px-3 py-2 rounded-xl bg-white border border-blue-200 text-[11px] font-mono text-slate-800"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleConnectManualToken}
-                          className="px-3 py-2 rounded-xl bg-blue-600 text-white font-bold text-[11px] cursor-pointer"
-                        >
-                          Link
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -607,4 +569,7 @@ export const DataSettingsModal: React.FC<DataSettingsModalProps> = ({ isOpen, on
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(modalContent, document.body);
 };

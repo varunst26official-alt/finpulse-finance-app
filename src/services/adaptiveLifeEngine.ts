@@ -4,6 +4,63 @@
  * macronutrient partitioning), and quantitative financial allocation algorithms.
  */
 
+export type WorkoutStyle =
+  | 'HOME_GYM'
+  | 'COMMERCIAL_GYM'
+  | 'BODYWEIGHT_FLOOR'
+  | 'CARDIO_CONDITIONING';
+
+export type HomeEquipmentId =
+  | 'DUMBBELLS'
+  | 'ADJUSTABLE_BENCH'
+  | 'FITNESS_BIKE'
+  | 'FLOOR_MAT'
+  | 'BARBELL_MACHINES';
+
+export const WORKOUT_STYLE_OPTIONS: Array<{
+  id: WorkoutStyle;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    id: 'HOME_GYM',
+    label: 'Home Gym: Dumbbells + Adjustable Bench + Fitness Bike + Floor',
+    shortLabel: 'Home Gym (DB + Bench + Bike)',
+    description: '7-day progressive plan using 3 pairs of dumbbells, multi-angle bench, floor work & stationary bike',
+  },
+  {
+    id: 'COMMERCIAL_GYM',
+    label: 'Commercial Full Gym',
+    shortLabel: 'Commercial Full Gym',
+    description: 'Full barbell, cable, machine, and free-weight hypertrophy & strength split',
+  },
+  {
+    id: 'BODYWEIGHT_FLOOR',
+    label: 'Bodyweight / Floor Only',
+    shortLabel: 'Bodyweight / Floor',
+    description: 'Zero-equipment calisthenics, floor squats, push-ups, lunges, and core circuits',
+  },
+  {
+    id: 'CARDIO_CONDITIONING',
+    label: 'Cardio & Fat-Burn Focus',
+    shortLabel: 'Cardio & Fat-Burn',
+    description: 'Zone-2 endurance, HIIT intervals, stationary bike, and metabolic conditioning',
+  },
+];
+
+export const HOME_EQUIPMENT_OPTIONS: Array<{
+  id: HomeEquipmentId;
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: 'DUMBBELLS', label: 'Dumbbells (Multiple Pairs)', shortLabel: '3-Pair Dumbbells' },
+  { id: 'ADJUSTABLE_BENCH', label: 'Multi-Angle Adjustable Bench', shortLabel: 'Adjustable Bench' },
+  { id: 'FITNESS_BIKE', label: 'Fitness / Stationary Bike', shortLabel: 'Fitness Bike' },
+  { id: 'FLOOR_MAT', label: 'Small Floor / Mat (Squats, Jumping Jacks, Core)', shortLabel: 'Floor / Mat' },
+  { id: 'BARBELL_MACHINES', label: 'Barbell / Machines', shortLabel: 'Barbell / Machines' },
+];
+
 export interface UserAdaptiveInputs {
   age?: number | '';
   gender?: 'MALE' | 'FEMALE' | '';
@@ -15,6 +72,8 @@ export interface UserAdaptiveInputs {
   workHoursPerDay?: number | ''; // 4 to 12
   riskProfile?: 'CONSERVATIVE' | 'BALANCED' | 'AGGRESSIVE' | '';
   monthlyInflowUSD?: number;
+  workoutStyle?: WorkoutStyle | '';
+  homeEquipment?: HomeEquipmentId[];
 }
 
 export interface ExerciseItem {
@@ -195,12 +254,35 @@ export function computeAdaptiveBlueprint(inputs: UserAdaptiveInputs): AdaptiveLi
   if (intensityLevel === 'MAX_BEAST') waterLiters += 1.2;
   const dailyWaterTargetLiters = Math.round(waterLiters * 10) / 10;
 
-  // 7. Dynamic Workout Routines adapted to BMI, Goal, & Intensity
+  // 7. Dynamic Workout Routines adapted to Style, Equipment, BMI, Goal, & Intensity
+  const workoutStyle: WorkoutStyle = (inputs.workoutStyle as WorkoutStyle) || 'COMMERCIAL_GYM';
+  const homeEquipment: HomeEquipmentId[] =
+    inputs.homeEquipment && inputs.homeEquipment.length > 0
+      ? inputs.homeEquipment
+      : workoutStyle === 'HOME_GYM'
+      ? ['DUMBBELLS', 'ADJUSTABLE_BENCH', 'FITNESS_BIKE', 'FLOOR_MAT']
+      : ['BARBELL_MACHINES', 'DUMBBELLS'];
+
   let workoutSplitName = 'Full-Body Resistance & Metabolic Conditioning (3 Days/Week)';
   let recommendedSessionsPerWeek = 3;
   let routines: WorkoutRoutineDay[] = [];
 
-  if (bmi >= 25 || fitnessGoal === 'FAT_LOSS') {
+  if (workoutStyle === 'HOME_GYM') {
+    const homePlan = buildHomeGymWeeklyPlan(homeEquipment, fitnessGoal, intensityLevel);
+    workoutSplitName = homePlan.splitName;
+    recommendedSessionsPerWeek = 6;
+    routines = homePlan.routines;
+  } else if (workoutStyle === 'BODYWEIGHT_FLOOR') {
+    const floorPlan = buildBodyweightFloorPlan(intensityLevel);
+    workoutSplitName = floorPlan.splitName;
+    recommendedSessionsPerWeek = 5;
+    routines = floorPlan.routines;
+  } else if (workoutStyle === 'CARDIO_CONDITIONING') {
+    const cardioPlan = buildCardioConditioningPlan(homeEquipment, intensityLevel);
+    workoutSplitName = cardioPlan.splitName;
+    recommendedSessionsPerWeek = 5;
+    routines = cardioPlan.routines;
+  } else if (bmi >= 25 || fitnessGoal === 'FAT_LOSS') {
     // Low-joint-stress, high-calorie expenditure, core-stabilizing circuit
     workoutSplitName = 'Joint-Friendly Low-Impact Fat Loss & Resistance Split';
     recommendedSessionsPerWeek = 4;
@@ -426,9 +508,326 @@ export function computeAdaptiveBlueprint(inputs: UserAdaptiveInputs): AdaptiveLi
     scientificPrinciples: [
       'Mifflin-St Jeor Clinical BMR Calculation for baseline energy floor.',
       `Macronutrient protein density set to ${proteinPerKg}g/kg body weight to preserve lean structural tissue.`,
-      `Progressive Overload training split structured for 2x/week frequency per muscle group.`,
+      `Progressive Overload training split (${workoutStyle.replace(/_/g, ' ')}) structured for consistent weekly progression.`,
       `Optimal hydration formula calibrated at 35ml/kg plus workout compensation.`,
       `110 - Age asset allocation formula adapted to ${riskProfile.toLowerCase()} risk profile.`,
+    ],
+  };
+}
+
+function buildHomeGymWeeklyPlan(
+  equipment: HomeEquipmentId[],
+  fitnessGoal: UserAdaptiveInputs['fitnessGoal'],
+  intensityLevel: UserAdaptiveInputs['intensityLevel']
+): { splitName: string; routines: WorkoutRoutineDay[] } {
+  const hasDB = equipment.includes('DUMBBELLS');
+  const hasBench = equipment.includes('ADJUSTABLE_BENCH');
+  const hasBike = equipment.includes('FITNESS_BIKE');
+  const isBeginner = intensityLevel === 'BEGINNER_LIGHT';
+  const setsCount = isBeginner ? 3 : 4;
+  const finisherBike: ExerciseItem = hasBike
+    ? {
+        name: 'Stationary Fitness Bike (Zone-2 / Intervals Finisher)',
+        sets: 1,
+        reps: fitnessGoal === 'FAT_LOSS' ? '12 mins (30s brisk / 60s steady)' : '10 mins steady Zone-2',
+        restSec: 0,
+        rpe: 'RPE 7',
+        notes: 'Smooth cadence 75–90 RPM to flush metabolites and boost calorie burn',
+      }
+    : {
+        name: 'Jumping Jacks & High-Knee Floor Finisher',
+        sets: 3,
+        reps: '45s work / 20s rest',
+        restSec: 20,
+        rpe: 'RPE 7.5',
+        notes: 'Light footwork on mat to elevate heart rate',
+      };
+
+  const bikeWarmup: ExerciseItem = hasBike
+    ? {
+        name: 'Fitness Bike Warm-Up Spin',
+        sets: 1,
+        reps: '5 mins easy cadence',
+        restSec: 0,
+        rpe: 'RPE 5',
+        notes: 'Mobilizes knees/hips and raises core temperature before lifting',
+      }
+    : {
+        name: 'Jumping Jacks (Floor Warm-Up)',
+        sets: 2,
+        reps: '30 reps',
+        restSec: 30,
+        rpe: 'RPE 5',
+        notes: 'Dynamic shoulder & hip warm-up',
+      };
+
+  return {
+    splitName: 'Home Gym 7-Day Protocol (3-Pair Dumbbells · Adjustable Bench · Bike · Floor)',
+    routines: [
+      {
+        dayName: 'Monday — Upper Push, Bench & Core',
+        focusTitle: 'Chest, Shoulders & Triceps (3-Pair DB Progression)',
+        durationMin: isBeginner ? 35 : 45,
+        targetIntensity: 'RPE 7.5–8.5 (Heavy / Medium / Light DB Pairs)',
+        exercises: [
+          bikeWarmup,
+          hasDB && hasBench
+            ? { name: 'Flat Dumbbell Press (Heavy Pair)', sets: setsCount, reps: '8-10 reps', restSec: 75, rpe: 'RPE 8', notes: 'Bench flat (0°); 3s controlled lowering, drive evenly' }
+            : hasDB
+            ? { name: 'Floor Dumbbell Chest Press (Heavy Pair)', sets: setsCount, reps: '10-12 reps', restSec: 75, rpe: 'RPE 8', notes: 'Elbows touch floor softly at 45°' }
+            : { name: 'Incline / Standard Push-Ups', sets: setsCount, reps: '10-15 reps', restSec: 60, rpe: 'RPE 8', notes: 'Full chest-to-floor control' },
+          hasDB && hasBench
+            ? { name: 'Incline Dumbbell Press (30° Bench · Medium Pair)', sets: 3, reps: '10-12 reps', restSec: 60, rpe: 'RPE 8', notes: 'Set adjustable bench to 30° incline for upper chest' }
+            : { name: 'Decline / Pike Floor Push-Ups', sets: 3, reps: '10-12 reps', restSec: 60, rpe: 'RPE 8', notes: 'Targets upper chest and anterior delts' },
+          hasDB
+            ? { name: hasBench ? 'Seated Dumbbell Shoulder Press (Bench 75° · Medium Pair)' : 'Standing Dumbbell Overhead Press', sets: 3, reps: '10-12 reps', restSec: 60, rpe: 'RPE 8', notes: 'Brace core; avoid arching lower back' }
+            : { name: 'Pike Shoulder Push-Ups', sets: 3, reps: '8-12 reps', restSec: 60, rpe: 'RPE 8', notes: 'Vertical pressing pattern' },
+          hasDB
+            ? { name: 'Dumbbell Lateral Raises (Light Pair)', sets: 3, reps: '12-15 reps', restSec: 45, rpe: 'RPE 8.5', notes: 'Use lightest DB pair; lead with elbows' }
+            : { name: 'Floor Plank Shoulder Taps', sets: 3, reps: '20 taps', restSec: 45, rpe: 'RPE 7.5', notes: 'Keep hips square to floor' },
+          { name: 'Floor Plank & Deadbug Core Hold', sets: 3, reps: '40 sec', restSec: 40, rpe: 'RPE 8', notes: 'Tight ribcage-to-pelvis brace on mat' },
+        ],
+      },
+      {
+        dayName: 'Tuesday — Lower Body, Floor & Bike',
+        focusTitle: 'Quads, Glutes, Hamstrings & Conditioning',
+        durationMin: isBeginner ? 35 : 45,
+        targetIntensity: 'RPE 8 (Controlled Eccentric)',
+        exercises: [
+          hasDB
+            ? { name: 'Goblet Squats (Heavy Dumbbell)', sets: setsCount, reps: '12-15 reps', restSec: 75, rpe: 'RPE 8', notes: 'Hold heavy DB at chest; sit deep between hips' }
+            : { name: 'Bodyweight Squats (Tempo 3-1-1)', sets: setsCount, reps: '15-20 reps', restSec: 60, rpe: 'RPE 8', notes: 'Full depth, knees tracking over toes' },
+          hasDB && hasBench
+            ? { name: 'Bulgarian Split Squats (Rear Foot on Bench · Medium Pair)', sets: 3, reps: '10 reps/leg', restSec: 60, rpe: 'RPE 8.5', notes: 'Use adjustable bench behind you; upright torso for quads/glutes' }
+            : { name: 'Reverse Lunges (Floor · Light/Medium DB)', sets: 3, reps: '10 reps/leg', restSec: 60, rpe: 'RPE 8', notes: 'Step back softly, drive through front heel' },
+          hasDB
+            ? { name: 'Dumbbell Romanian Deadlift (Heavy/Medium Pair)', sets: 3, reps: '10-12 reps', restSec: 75, rpe: 'RPE 8', notes: 'Hinge hips back, keep DBs close to shins' }
+            : { name: 'Single-Leg Glute Bridges (Floor)', sets: 3, reps: '12 reps/leg', restSec: 45, rpe: 'RPE 8', notes: 'Pause 2s at top' },
+          { name: 'Bodyweight Squats + Reverse Lunges Superset', sets: 2, reps: '12 squats + 10 lunges', restSec: 60, rpe: 'RPE 8', notes: 'Compact floor space metabolic leg finisher' },
+          finisherBike,
+        ],
+      },
+      {
+        dayName: 'Wednesday — Fitness Bike Cardio & Floor Core',
+        focusTitle: 'Aerobic Engine, Fat Oxidation & Core Stability',
+        durationMin: 35,
+        targetIntensity: 'Zone 2 + Moderate Intervals',
+        exercises: [
+          hasBike
+            ? { name: 'Stationary Fitness Bike (Zone-2 Endurance Ride)', sets: 1, reps: '20 mins continuous', restSec: 0, rpe: 'RPE 6.5', notes: 'Steady nasal-breathing pace (65–75% max HR)' }
+            : { name: 'Brisk Floor Cardio Circuit (Jumping Jacks + March)', sets: 4, reps: '3 mins work / 1 min rest', restSec: 60, rpe: 'RPE 6.5', notes: 'Continuous aerobic pace' },
+          { name: 'Jumping Jacks (Floor Cardio)', sets: 3, reps: '45 sec', restSec: 30, rpe: 'RPE 7', notes: 'Light bounce on balls of feet' },
+          { name: 'Mountain Climbers (Floor Mat)', sets: 3, reps: '30 sec', restSec: 30, rpe: 'RPE 8', notes: 'Drive knees fast while keeping shoulders over wrists' },
+          { name: 'Floor Side Plank & Hollow Hold', sets: 3, reps: '30 sec/side', restSec: 30, rpe: 'RPE 7.5', notes: 'Deep core & oblique endurance' },
+        ],
+      },
+      {
+        dayName: 'Thursday — Upper Pull, Back & Arms',
+        focusTitle: 'Lats, Mid-Back, Rear Delts & Biceps (3-Pair DB)',
+        durationMin: isBeginner ? 35 : 45,
+        targetIntensity: 'RPE 8 (Full Scapular Squeeze)',
+        exercises: [
+          bikeWarmup,
+          hasDB && hasBench
+            ? { name: 'Chest-Supported Dumbbell Rows (Incline Bench 30° · Heavy/Med Pair)', sets: setsCount, reps: '10-12 reps', restSec: 75, rpe: 'RPE 8.5', notes: 'Lie chest-down on 30° bench; zero lower-back strain' }
+            : { name: 'Bent-Over Dumbbell Rows (Medium/Heavy Pair)', sets: setsCount, reps: '10-12 reps', restSec: 75, rpe: 'RPE 8', notes: 'Flat back, pull elbows toward hips' },
+          hasDB && hasBench
+            ? { name: 'Single-Arm Dumbbell Row (Hand on Bench · Heavy Pair)', sets: 3, reps: '10 reps/arm', restSec: 60, rpe: 'RPE 8.5', notes: 'Brace one hand on flat bench; full lat stretch at bottom' }
+            : { name: 'Floor Superman & Towel/DB Pulls', sets: 3, reps: '12 reps', restSec: 45, rpe: 'RPE 7.5', notes: 'Squeeze mid-back for 2 seconds' },
+          hasDB
+            ? { name: 'Bent-Over Rear Delt Dumbbell Flys (Light Pair)', sets: 3, reps: '15 reps', restSec: 45, rpe: 'RPE 8', notes: 'Use lightest DB pair; posture & shoulder health' }
+            : { name: 'Floor Reverse Snow Angels', sets: 3, reps: '15 reps', restSec: 45, rpe: 'RPE 7', notes: 'Posterior shoulder activation' },
+          hasDB
+            ? { name: hasBench ? 'Incline / Seated Dumbbell Bicep Curls (Medium/Light Pair)' : 'Standing Dumbbell Hammer Curls', sets: 3, reps: '12 reps', restSec: 45, rpe: 'RPE 8.5', notes: 'Supinate wrists at top; no swinging' }
+            : { name: 'Close-Grip Floor Push-Ups', sets: 3, reps: '10-12 reps', restSec: 45, rpe: 'RPE 8', notes: 'Arm & tricep finisher' },
+        ],
+      },
+      {
+        dayName: 'Friday — Full-Body Metabolic DB & Bike Circuit',
+        focusTitle: 'High-Calorie Expenditure & Total-Body Conditioning',
+        durationMin: 40,
+        targetIntensity: 'RPE 8–9 (Circuit Density)',
+        exercises: [
+          hasDB
+            ? { name: 'Dumbbell Squat-to-Press Thrusters (Light/Medium Pair)', sets: 3, reps: '12 reps', restSec: 60, rpe: 'RPE 8.5', notes: 'Fluid squat into overhead press' }
+            : { name: 'Bodyweight Squat Jumps / Tempo Squats', sets: 3, reps: '15 reps', restSec: 60, rpe: 'RPE 8', notes: 'Explosive drive up, soft landing' },
+          hasDB && hasBench
+            ? { name: 'Incline Dumbbell Press + Row Superset (Medium Pair)', sets: 3, reps: '10 + 10 reps', restSec: 60, rpe: 'RPE 8', notes: 'Minimal rest between push and pull' }
+            : { name: 'Push-Ups + Mountain Climbers Superset', sets: 3, reps: '10 + 20 reps', restSec: 60, rpe: 'RPE 8', notes: 'Keep core braced throughout' },
+          { name: 'Mountain Climbers + Jumping Jacks (Floor)', sets: 3, reps: '30s + 30s', restSec: 45, rpe: 'RPE 8.5', notes: 'Compact floor cardio burst' },
+          hasBike
+            ? { name: 'Fitness Bike HIIT Intervals (8 Rounds)', sets: 8, reps: '20s sprint / 40s easy', restSec: 40, rpe: 'RPE 9', notes: 'High resistance sprint, then smooth recovery spin' }
+            : { name: 'Shadow Boxing Intervals', sets: 5, reps: '60s fast / 30s rest', restSec: 30, rpe: 'RPE 8.5', notes: 'Continuous upper-body & footwork cardio' },
+        ],
+      },
+      {
+        dayName: 'Saturday — Lower Power, Glutes & Steady Bike',
+        focusTitle: 'Unilateral Leg Strength, Glutes & Zone-2 Flush',
+        durationMin: 40,
+        targetIntensity: 'RPE 7.5–8',
+        exercises: [
+          hasDB && hasBench
+            ? { name: 'Bench Step-Ups (Medium Dumbbell Pair)', sets: 3, reps: '10 reps/leg', restSec: 60, rpe: 'RPE 8', notes: 'Step onto sturdy flat bench; drive through heel without pushing off back toe' }
+            : { name: 'Reverse Lunges (Floor · Medium DB Pair)', sets: 3, reps: '12 reps/leg', restSec: 60, rpe: 'RPE 8', notes: 'Controlled knee descent' },
+          hasDB
+            ? { name: 'Sumo Goblet Squats (Heavy Dumbbell)', sets: 3, reps: '12-15 reps', restSec: 60, rpe: 'RPE 8', notes: 'Wide stance, toes out 30° for inner thighs & glutes' }
+            : { name: 'Wide-Stance Bodyweight Squats', sets: 3, reps: '18 reps', restSec: 60, rpe: 'RPE 7.5', notes: 'Pause 1s at bottom' },
+          { name: 'Floor Glute Bridges (Dumbbell on Hips if available)', sets: 3, reps: '15 reps', restSec: 45, rpe: 'RPE 8', notes: 'Squeeze glutes 2s at peak extension' },
+          { name: 'Standing Calf Raises (Holding Heavy DBs)', sets: 3, reps: '15-20 reps', restSec: 45, rpe: 'RPE 8', notes: 'Full stretch and 2s pause at top' },
+          finisherBike,
+        ],
+      },
+      {
+        dayName: 'Sunday — Active Recovery, Bike Spin & Mobility',
+        focusTitle: 'Joint Recovery, Parasympathetic Reset & Light Flush',
+        durationMin: 25,
+        targetIntensity: 'Zone 1–2 (RPE 4–5 Recovery)',
+        exercises: [
+          hasBike
+            ? { name: 'Easy Fitness Bike Recovery Spin', sets: 1, reps: '15 mins light', restSec: 0, rpe: 'RPE 4.5', notes: 'Low resistance, conversational pace to promote blood flow' }
+            : { name: 'Light Brisk Walk / Indoor March', sets: 1, reps: '15 mins', restSec: 0, rpe: 'RPE 4.5', notes: 'Gentle active recovery' },
+          { name: 'Floor Thoracic, Hip Flexor & Hamstring Mobility Flow', sets: 1, reps: '10 mins', restSec: 0, rpe: 'RPE 4', notes: 'Cat-cow, world’s greatest stretch, and deep nasal breathing' },
+        ],
+      },
+    ],
+  };
+}
+
+function buildBodyweightFloorPlan(
+  intensityLevel: UserAdaptiveInputs['intensityLevel']
+): { splitName: string; routines: WorkoutRoutineDay[] } {
+  const isBeginner = intensityLevel === 'BEGINNER_LIGHT';
+  return {
+    splitName: 'Bodyweight & Floor Calisthenics Protocol (No Equipment)',
+    routines: [
+      {
+        dayName: 'Monday — Upper Body & Core Push',
+        focusTitle: 'Push-Ups, Triceps & Anterior Core',
+        durationMin: isBeginner ? 25 : 35,
+        targetIntensity: 'RPE 7.5–8',
+        exercises: [
+          { name: 'Jumping Jacks (Floor Warm-Up)', sets: 2, reps: '40 reps', restSec: 30, rpe: 'RPE 5', notes: 'Warm up shoulders and wrists' },
+          { name: 'Standard / Incline Push-Ups', sets: 4, reps: '10-15 reps', restSec: 60, rpe: 'RPE 8', notes: 'Body in straight line, elbows 45°' },
+          { name: 'Pike Push-Ups', sets: 3, reps: '8-12 reps', restSec: 60, rpe: 'RPE 8', notes: 'Targets shoulders without weights' },
+          { name: 'Floor Plank & Shoulder Taps', sets: 3, reps: '40 sec', restSec: 45, rpe: 'RPE 8', notes: 'Zero hip sway' },
+        ],
+      },
+      {
+        dayName: 'Tuesday — Lower Body Floor Strength',
+        focusTitle: 'Squats, Lunges & Glute Posterior Chain',
+        durationMin: 35,
+        targetIntensity: 'RPE 8',
+        exercises: [
+          { name: 'Bodyweight Squats (3s Eccentric)', sets: 4, reps: '15-20 reps', restSec: 60, rpe: 'RPE 8', notes: 'Full depth, chest proud' },
+          { name: 'Reverse Lunges', sets: 3, reps: '12 reps/leg', restSec: 60, rpe: 'RPE 8', notes: 'Controlled knee tap' },
+          { name: 'Floor Glute Bridges', sets: 3, reps: '20 reps', restSec: 45, rpe: 'RPE 8', notes: '2s squeeze at top' },
+          { name: 'Single-Leg Calf Raises', sets: 3, reps: '15 reps/leg', restSec: 30, rpe: 'RPE 8', notes: 'Slow controlled tempo' },
+        ],
+      },
+      {
+        dayName: 'Wednesday — Floor Cardio & Core',
+        focusTitle: 'Heart Rate & Core Conditioning',
+        durationMin: 30,
+        targetIntensity: 'RPE 7.5',
+        exercises: [
+          { name: 'Jumping Jacks', sets: 4, reps: '45 sec', restSec: 30, rpe: 'RPE 7', notes: 'Steady rhythm' },
+          { name: 'Mountain Climbers', sets: 4, reps: '30 sec', restSec: 30, rpe: 'RPE 8', notes: 'Fast knee drive' },
+          { name: 'Shadow Boxing', sets: 3, reps: '2 mins', restSec: 45, rpe: 'RPE 7.5', notes: 'Light footwork and jabs' },
+          { name: 'Deadbug & Hollow Core Hold', sets: 3, reps: '35 sec', restSec: 30, rpe: 'RPE 7.5', notes: 'Lower back pressed to floor' },
+        ],
+      },
+      {
+        dayName: 'Thursday — Posterior Chain & Mobility',
+        focusTitle: 'Back Extensions, Scapular Control & Hips',
+        durationMin: 30,
+        targetIntensity: 'RPE 7',
+        exercises: [
+          { name: 'Floor Superman Holds', sets: 4, reps: '12 reps (2s hold)', restSec: 45, rpe: 'RPE 7.5', notes: 'Strengthens lower back and rear delts' },
+          { name: 'Prone Y-T-W Raises', sets: 3, reps: '10 each', restSec: 45, rpe: 'RPE 7', notes: 'Postural shoulder health' },
+          { name: 'Side Plank Raises', sets: 3, reps: '12 reps/side', restSec: 45, rpe: 'RPE 7.5', notes: 'Oblique & hip stability' },
+        ],
+      },
+      {
+        dayName: 'Friday — Full-Body Calisthenics Circuit',
+        focusTitle: 'Metabolic Floor Conditioning',
+        durationMin: 35,
+        targetIntensity: 'RPE 8.5',
+        exercises: [
+          { name: 'Bodyweight Squats', sets: 3, reps: '20 reps', restSec: 30, rpe: 'RPE 8', notes: 'Smooth tempo' },
+          { name: 'Push-Ups', sets: 3, reps: '12 reps', restSec: 30, rpe: 'RPE 8', notes: 'Full range' },
+          { name: 'Mountain Climbers', sets: 3, reps: '40 sec', restSec: 30, rpe: 'RPE 8.5', notes: 'High pace' },
+          { name: 'Jumping Jacks', sets: 3, reps: '60 sec', restSec: 45, rpe: 'RPE 8', notes: 'Cardio finisher' },
+        ],
+      },
+    ],
+  };
+}
+
+function buildCardioConditioningPlan(
+  equipment: HomeEquipmentId[],
+  intensityLevel: UserAdaptiveInputs['intensityLevel']
+): { splitName: string; routines: WorkoutRoutineDay[] } {
+  const hasBike = equipment.includes('FITNESS_BIKE');
+  const isBeginner = intensityLevel === 'BEGINNER_LIGHT';
+  return {
+    splitName: 'Cardio & Fat-Burn Conditioning Protocol (Zone-2 + HIIT)',
+    routines: [
+      {
+        dayName: 'Monday — Zone-2 Aerobic Base',
+        focusTitle: 'Steady-State Fat Oxidation',
+        durationMin: isBeginner ? 30 : 40,
+        targetIntensity: 'Zone 2 (65% Max HR)',
+        exercises: [
+          hasBike
+            ? { name: 'Stationary Fitness Bike (Zone-2)', sets: 1, reps: '30 mins continuous', restSec: 0, rpe: 'RPE 6.5', notes: 'Conversational pace, 80 RPM' }
+            : { name: 'Brisk Walking / Incline Treadmill Walk', sets: 1, reps: '35 mins continuous', restSec: 0, rpe: 'RPE 6.5', notes: 'Steady nasal breathing' },
+          { name: 'Floor Plank & Mobility Cooldown', sets: 2, reps: '45 sec', restSec: 30, rpe: 'RPE 6', notes: 'Core stabilization' },
+        ],
+      },
+      {
+        dayName: 'Tuesday — HIIT Intervals & Floor Conditioning',
+        focusTitle: 'VO2 Max & EPOC Calorie Burn',
+        durationMin: 30,
+        targetIntensity: 'HIIT (85–90% Max HR)',
+        exercises: [
+          hasBike
+            ? { name: 'Stationary Bike HIIT Sprints', sets: 10, reps: '20s hard / 40s easy', restSec: 40, rpe: 'RPE 9', notes: 'Explosive sprint intervals' }
+            : { name: 'Jumping Jacks & Mountain Climbers HIIT', sets: 8, reps: '30s fast / 30s rest', restSec: 30, rpe: 'RPE 9', notes: 'High cadence floor intervals' },
+          { name: 'Bodyweight Squats', sets: 3, reps: '15 reps', restSec: 45, rpe: 'RPE 7.5', notes: 'Maintain lower-body tone' },
+        ],
+      },
+      {
+        dayName: 'Wednesday — Active Recovery & Core',
+        focusTitle: 'Low-Impact Mobility & Steps',
+        durationMin: 25,
+        targetIntensity: 'Zone 1–2 (RPE 5)',
+        exercises: [
+          { name: 'Brisk Walking / Light Bike Spin', sets: 1, reps: '20 mins', restSec: 0, rpe: 'RPE 5', notes: 'Flush legs and lower cortisol' },
+          { name: 'Floor Stretching & Core Bracing', sets: 1, reps: '5 mins', restSec: 0, rpe: 'RPE 4', notes: 'Hip & thoracic mobility' },
+        ],
+      },
+      {
+        dayName: 'Thursday — Shadow Boxing & Tempo Cardio',
+        focusTitle: 'Upper-Body Conditioning & Footwork',
+        durationMin: 35,
+        targetIntensity: 'RPE 7.5–8',
+        exercises: [
+          { name: 'Shadow Boxing Rounds', sets: 6, reps: '2 mins work / 45s rest', restSec: 45, rpe: 'RPE 8', notes: 'Fast combinations, active guard' },
+          { name: 'Jumping Jacks / Jump Rope', sets: 4, reps: '60 sec', restSec: 30, rpe: 'RPE 8', notes: 'Rhythmic calf & cardio work' },
+        ],
+      },
+      {
+        dayName: 'Friday — Endurance Zone-2 + Core Finisher',
+        focusTitle: 'Mitochondrial Density & Stamina',
+        durationMin: 40,
+        targetIntensity: 'Zone 2 (RPE 6.5)',
+        exercises: [
+          hasBike
+            ? { name: 'Stationary Fitness Bike Endurance Ride', sets: 1, reps: '30 mins', restSec: 0, rpe: 'RPE 6.5', notes: 'Consistent wattage & cadence' }
+            : { name: 'Incline Treadmill / Outdoor Jog', sets: 1, reps: '30 mins', restSec: 0, rpe: 'RPE 6.5', notes: 'Steady aerobic output' },
+          { name: 'Mountain Climbers & Plank Circuit', sets: 3, reps: '30s + 30s', restSec: 45, rpe: 'RPE 7.5', notes: 'Core endurance finisher' },
+        ],
+      },
     ],
   };
 }

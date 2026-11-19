@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLifeOSStore } from '@/stores/lifeosStore';
 import { SectionHero } from '@/components/layout/SectionHero';
 import { backgroundTimerManager } from '@/services/backgroundTimerService';
+import { ExerciseDemoVisual } from '@/components/wellness/ExerciseDemoVisual';
 import {
   Heart,
   Activity,
@@ -20,9 +21,20 @@ import {
   Filter,
   Check,
   Utensils,
+  Calendar,
+  Zap,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ExerciseDefinition, MealType } from '@/types/lifeos';
+import {
+  WORKOUT_STYLE_OPTIONS,
+  HOME_EQUIPMENT_OPTIONS,
+  WorkoutStyle,
+  HomeEquipmentId,
+  WorkoutRoutineDay,
+  ExerciseItem,
+} from '@/services/adaptiveLifeEngine';
 
 // Clinically categorized exercise database
 const EXERCISE_CATALOG: ExerciseDefinition[] = [
@@ -126,6 +138,142 @@ const EXERCISE_CATALOG: ExerciseDefinition[] = [
     mechanics: 'Compound',
     cues: ['Keep heart rate between 60-70% max HR', 'Nasal breathing pace', '30-45 minutes continuous'],
   },
+  {
+    id: 'flat_db_press',
+    name: 'Flat Dumbbell Press',
+    muscleGroup: 'Chest',
+    targetSubMuscles: 'Pectoralis Major, Anterior Deltoid, Triceps',
+    equipment: 'Dumbbell',
+    difficulty: 'Intermediate',
+    mechanics: 'Compound',
+    cues: ['Set adjustable bench flat (0°)', 'Lower dumbbells 3s to chest line', 'Press evenly without flaring elbows'],
+  },
+  {
+    id: 'seated_db_shoulder_press',
+    name: 'Seated Dumbbell Shoulder Press',
+    muscleGroup: 'Shoulders',
+    targetSubMuscles: 'Anterior & Lateral Deltoids, Triceps',
+    equipment: 'Dumbbell',
+    difficulty: 'Intermediate',
+    mechanics: 'Compound',
+    cues: ['Set adjustable bench at 75°', 'Brace core against backrest', 'Press overhead without shrugging'],
+  },
+  {
+    id: 'db_lateral_raise',
+    name: 'Dumbbell Lateral Raises',
+    muscleGroup: 'Shoulders',
+    targetSubMuscles: 'Lateral (Medial) Deltoid',
+    equipment: 'Dumbbell',
+    difficulty: 'Beginner',
+    mechanics: 'Isolation',
+    cues: ['Use light dumbbell pair', 'Lead with elbows to shoulder height', 'Control the lowering phase'],
+  },
+  {
+    id: 'chest_supported_db_row',
+    name: 'Chest-Supported Dumbbell Row',
+    muscleGroup: 'Back',
+    targetSubMuscles: 'Mid Traps, Rhomboids, Latissimus Dorsi',
+    equipment: 'Dumbbell',
+    difficulty: 'Beginner',
+    mechanics: 'Compound',
+    cues: ['Set adjustable bench to 30° incline', 'Pull dumbbells toward hip pockets', 'Pause 1s at peak squeeze'],
+  },
+  {
+    id: 'single_arm_db_row',
+    name: 'Single-Arm Dumbbell Row',
+    muscleGroup: 'Back',
+    targetSubMuscles: 'Latissimus Dorsi, Rear Delts, Core Anti-Rotation',
+    equipment: 'Dumbbell',
+    difficulty: 'Intermediate',
+    mechanics: 'Compound',
+    cues: ['Brace one hand on flat bench', 'Keep spine neutral', 'Pull elbow past torso'],
+  },
+  {
+    id: 'goblet_squat',
+    name: 'Goblet Squat (Dumbbell)',
+    muscleGroup: 'Legs',
+    targetSubMuscles: 'Quadriceps, Glutes, Core',
+    equipment: 'Dumbbell',
+    difficulty: 'Beginner',
+    mechanics: 'Compound',
+    cues: ['Hold heavy dumbbell vertically at chest', 'Sit hips between knees', 'Drive through mid-foot'],
+  },
+  {
+    id: 'bulgarian_split_squat',
+    name: 'Bulgarian Split Squat (Bench)',
+    muscleGroup: 'Legs',
+    targetSubMuscles: 'Quadriceps, Gluteus Maximus',
+    equipment: 'Dumbbell',
+    difficulty: 'Intermediate',
+    mechanics: 'Compound',
+    cues: ['Place rear foot laces on bench', 'Lower back knee toward floor', 'Keep front knee tracking over toes'],
+  },
+  {
+    id: 'db_rdl',
+    name: 'Dumbbell Romanian Deadlift (RDL)',
+    muscleGroup: 'Legs',
+    targetSubMuscles: 'Hamstrings, Glutes, Erector Spinae',
+    equipment: 'Dumbbell',
+    difficulty: 'Intermediate',
+    mechanics: 'Compound',
+    cues: ['Keep dumbbells close to shins', 'Push hips straight back', 'Stop when hamstrings reach full stretch'],
+  },
+  {
+    id: 'incline_db_curl',
+    name: 'Incline / Seated Dumbbell Curl',
+    muscleGroup: 'Arms',
+    targetSubMuscles: 'Biceps Brachii, Brachialis',
+    equipment: 'Dumbbell',
+    difficulty: 'Beginner',
+    mechanics: 'Isolation',
+    cues: ['Keep upper arms pinned', 'Supinate palms at the top', 'Slow 2-3s eccentric'],
+  },
+  {
+    id: 'floor_pushup',
+    name: 'Floor Push-Ups / Bodyweight Squat',
+    muscleGroup: 'Chest',
+    targetSubMuscles: 'Pectorals, Triceps, Core / Quads',
+    equipment: 'Bodyweight',
+    difficulty: 'Beginner',
+    mechanics: 'Compound',
+    cues: ['Maintain rigid plank line', 'Full range of motion', 'Controlled breathing'],
+  },
+  {
+    id: 'stationary_bike',
+    name: 'Stationary / Fitness Bike',
+    muscleGroup: 'Cardio',
+    targetSubMuscles: 'Cardiovascular Endurance, Quads, Calves',
+    equipment: 'Machine',
+    difficulty: 'Beginner',
+    mechanics: 'Compound',
+    cues: ['Keep cadence 75-90 RPM', 'Adjust resistance for Zone-2 or HIIT', 'Relax shoulders'],
+  },
+];
+
+const CARDIO_ACTIVITIES: Array<{ name: string; met: number }> = [
+  { name: 'Brisk Walking', met: 3.8 },
+  { name: 'Incline Treadmill Walk', met: 6.0 },
+  { name: 'Stationary / Fitness Bike', met: 7.0 },
+  { name: 'Outdoor Cycling', met: 7.5 },
+  { name: 'Running / Jogging', met: 9.0 },
+  { name: 'HIIT Sprint Intervals', met: 11.0 },
+  { name: 'Jump Rope', met: 10.5 },
+  { name: 'Rowing Machine', met: 8.5 },
+  { name: 'Elliptical Trainer', met: 6.5 },
+  { name: 'Stair Climber', met: 8.5 },
+  { name: 'Swimming', met: 8.0 },
+  { name: 'Jumping Jacks / Floor Cardio', met: 8.0 },
+  { name: 'Shadow Boxing', met: 7.5 },
+];
+
+const WEEKDAYS_LIST = [
+  { key: 'Monday', short: 'Mon', index: 1 },
+  { key: 'Tuesday', short: 'Tue', index: 2 },
+  { key: 'Wednesday', short: 'Wed', index: 3 },
+  { key: 'Thursday', short: 'Thu', index: 4 },
+  { key: 'Friday', short: 'Fri', index: 5 },
+  { key: 'Saturday', short: 'Sat', index: 6 },
+  { key: 'Sunday', short: 'Sun', index: 0 },
 ];
 
 export const WellnessWorkspace: React.FC = () => {
@@ -137,6 +285,9 @@ export const WellnessWorkspace: React.FC = () => {
     updateBodyMetrics,
     logWater,
     resetWater,
+    logWorkoutMinutes,
+    logCalories,
+    updateWorkoutPreferences,
     workoutSessions,
     recordWorkoutSession,
     deleteWorkoutSession,
@@ -175,6 +326,21 @@ export const WellnessWorkspace: React.FC = () => {
 
   // Exercise Filter
   const [exerciseFilter, setExerciseFilter] = useState<string>('ALL');
+
+  // Custom / Prescribed Exercise Override Name (when loaded from Today's Plan)
+  const [customExerciseName, setCustomExerciseName] = useState<string | null>(null);
+
+  // Selected Day for Weekly Workout Plan Viewer (defaults to Today)
+  const todayDayIndex = new Date().getDay();
+  const todayWeekday = WEEKDAYS_LIST.find((d) => d.index === todayDayIndex) || WEEKDAYS_LIST[0];
+  const [selectedPlanDay, setSelectedPlanDay] = useState<string>(todayWeekday.key);
+
+  // Cardio & Conditioning Logger State
+  const [cardioActivity, setCardioActivity] = useState<string>(CARDIO_ACTIVITIES[2].name); // Stationary / Fitness Bike
+  const [cardioDuration, setCardioDuration] = useState<number>(25);
+  const [cardioIntensity, setCardioIntensity] = useState<'Low' | 'Moderate' | 'High'>('Moderate');
+  const [cardioDistance, setCardioDistance] = useState<string>('');
+  const [cardioCaloriesOverride, setCardioCaloriesOverride] = useState<string>('');
 
   // Rest Timer State
   const [restSeconds, setRestSeconds] = useState<number | null>(null);
@@ -277,13 +443,17 @@ export const WellnessWorkspace: React.FC = () => {
   // Phase 2: Add Set Handler
   const handleAddSet = () => {
     const exercise = EXERCISE_CATALOG.find((e) => e.id === activeExerciseId) || EXERCISE_CATALOG[0];
-    const newSetNumber = liveSets.filter((s) => s.exerciseId === activeExerciseId).length + 1;
+    const effectiveName = customExerciseName || exercise.name;
+    const effectiveId = customExerciseName
+      ? `prescribed_${customExerciseName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
+      : exercise.id;
+    const newSetNumber = liveSets.filter((s) => s.exerciseId === effectiveId).length + 1;
 
     setLiveSets([
       ...liveSets,
       {
-        exerciseId: exercise.id,
-        exerciseName: exercise.name,
+        exerciseId: effectiveId,
+        exerciseName: effectiveName,
         muscleGroup: exercise.muscleGroup,
         setNumber: newSetNumber,
         weightKg: Number(currentWeight),
@@ -293,7 +463,140 @@ export const WellnessWorkspace: React.FC = () => {
     ]);
 
     startRestTimer(90);
-    showToast(`Set logged: ${currentWeight}kg × ${currentReps} reps!`);
+    showToast(`Set logged: ${effectiveName} · ${currentWeight}kg × ${currentReps} reps!`);
+  };
+
+  // Resolve routine for a given day of the week
+  const resolveRoutineForDay = (dayName: string): WorkoutRoutineDay | null => {
+    if (!activeBlueprint?.routines || activeBlueprint.routines.length === 0) return null;
+    const directMatch = activeBlueprint.routines.find((r) =>
+      r.dayName.toLowerCase().includes(dayName.toLowerCase())
+    );
+    if (directMatch) return directMatch;
+
+    const routineCount = activeBlueprint.routines.length;
+    switch (dayName) {
+      case 'Monday':
+        return activeBlueprint.routines[0] || null;
+      case 'Tuesday':
+        return routineCount >= 4 ? activeBlueprint.routines[1] : null;
+      case 'Wednesday':
+        return routineCount >= 2 ? activeBlueprint.routines[1] : null;
+      case 'Thursday':
+        return routineCount >= 4 ? activeBlueprint.routines[2] : null;
+      case 'Friday':
+        return routineCount >= 3 ? activeBlueprint.routines[routineCount - 2] : null;
+      case 'Saturday':
+        return routineCount >= 4 ? activeBlueprint.routines[routineCount - 1] : null;
+      case 'Sunday':
+      default:
+        return null;
+    }
+  };
+
+  const activePlanRoutine = resolveRoutineForDay(selectedPlanDay);
+
+  const matchCatalogExercise = (name: string): ExerciseDefinition => {
+    const lower = name.toLowerCase();
+    if (lower.includes('incline') && lower.includes('press')) return EXERCISE_CATALOG.find((e) => e.id === 'incline_dumbbell') || EXERCISE_CATALOG[0];
+    if (lower.includes('flat') && lower.includes('dumbbell')) return EXERCISE_CATALOG.find((e) => e.id === 'flat_db_press') || EXERCISE_CATALOG[0];
+    if (lower.includes('shoulder press') || lower.includes('overhead')) return EXERCISE_CATALOG.find((e) => e.id === 'seated_db_shoulder_press') || EXERCISE_CATALOG[0];
+    if (lower.includes('lateral raise')) return EXERCISE_CATALOG.find((e) => e.id === 'db_lateral_raise') || EXERCISE_CATALOG[0];
+    if (lower.includes('chest-supported')) return EXERCISE_CATALOG.find((e) => e.id === 'chest_supported_db_row') || EXERCISE_CATALOG[0];
+    if (lower.includes('single-arm') || lower.includes('one-arm')) return EXERCISE_CATALOG.find((e) => e.id === 'single_arm_db_row') || EXERCISE_CATALOG[0];
+    if (lower.includes('goblet')) return EXERCISE_CATALOG.find((e) => e.id === 'goblet_squat') || EXERCISE_CATALOG[0];
+    if (lower.includes('bulgarian') || lower.includes('step-up')) return EXERCISE_CATALOG.find((e) => e.id === 'bulgarian_split_squat') || EXERCISE_CATALOG[0];
+    if (lower.includes('romanian') || lower.includes('rdl')) return EXERCISE_CATALOG.find((e) => e.id === 'db_rdl') || EXERCISE_CATALOG[0];
+    if (lower.includes('curl')) return EXERCISE_CATALOG.find((e) => e.id === 'incline_db_curl') || EXERCISE_CATALOG[0];
+    if (lower.includes('bike')) return EXERCISE_CATALOG.find((e) => e.id === 'stationary_bike') || EXERCISE_CATALOG[0];
+    if (lower.includes('push-up') || lower.includes('squat') || lower.includes('lunge') || lower.includes('plank')) return EXERCISE_CATALOG.find((e) => e.id === 'floor_pushup') || EXERCISE_CATALOG[0];
+    return EXERCISE_CATALOG[0];
+  };
+
+  const parseNumericReps = (repsStr: string): number => {
+    const match = repsStr.match(/(\d+)/);
+    return match ? Number(match[1]) : 10;
+  };
+
+  const handleLoadExerciseIntoLogger = (ex: ExerciseItem) => {
+    const matched = matchCatalogExercise(ex.name);
+    setActiveExerciseId(matched.id);
+    setCustomExerciseName(ex.name);
+    setCurrentReps(parseNumericReps(ex.reps));
+    if (ex.name.toLowerCase().includes('bike') || ex.name.toLowerCase().includes('plank') || ex.name.toLowerCase().includes('jumping') || ex.name.toLowerCase().includes('bodyweight')) {
+      setCurrentWeight(0);
+    }
+    showToast(`Loaded "${ex.name}" into Set Logger!`);
+  };
+
+  const handleQuickLogPrescribedSet = (ex: ExerciseItem) => {
+    const matched = matchCatalogExercise(ex.name);
+    const effectiveId = `prescribed_${ex.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+    const newSetNumber = liveSets.filter((s) => s.exerciseId === effectiveId).length + 1;
+    const isBodyweightOrCardio =
+      ex.name.toLowerCase().includes('bike') ||
+      ex.name.toLowerCase().includes('plank') ||
+      ex.name.toLowerCase().includes('jumping') ||
+      ex.name.toLowerCase().includes('bodyweight') ||
+      ex.name.toLowerCase().includes('mountain');
+    const weightToUse = isBodyweightOrCardio ? 0 : Number(currentWeight);
+    const repsToUse = parseNumericReps(ex.reps);
+
+    setLiveSets((prev) => [
+      ...prev,
+      {
+        exerciseId: effectiveId,
+        exerciseName: ex.name,
+        muscleGroup: matched.muscleGroup,
+        setNumber: newSetNumber,
+        weightKg: weightToUse,
+        reps: repsToUse,
+        rpe: 8,
+      },
+    ]);
+    if (ex.restSec > 0) {
+      startRestTimer(ex.restSec);
+    }
+    showToast(`Logged Set #${newSetNumber} for ${ex.name}!`);
+  };
+
+  const selectedCardioMeta = CARDIO_ACTIVITIES.find((c) => c.name === cardioActivity) || CARDIO_ACTIVITIES[0];
+  const intensityMultiplier = cardioIntensity === 'Low' ? 0.8 : cardioIntensity === 'High' ? 1.25 : 1.0;
+  const computedCardioCalories = Math.max(
+    10,
+    Math.round(selectedCardioMeta.met * (wellness.weightKg || 70) * (Math.max(1, cardioDuration) / 60) * intensityMultiplier)
+  );
+  const effectiveCardioCalories =
+    cardioCaloriesOverride.trim() !== '' ? Math.max(0, Number(cardioCaloriesOverride)) : computedCardioCalories;
+
+  const handleLogCardioSession = () => {
+    const distNote = cardioDistance.trim() ? ` · ${cardioDistance.trim()} km` : '';
+    const notesText = `${cardioIntensity} intensity${distNote} · ~${effectiveCardioCalories} kcal burned`;
+
+    recordWorkoutSession({
+      splitName: `Cardio: ${cardioActivity}`,
+      durationMinutes: Math.max(1, Number(cardioDuration)),
+      notes: notesText,
+      sets: [
+        {
+          exerciseId: `cardio_${cardioActivity.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+          exerciseName: cardioActivity,
+          muscleGroup: 'Cardio',
+          setNumber: 1,
+          weightKg: Number(cardioDistance) || 0,
+          reps: Math.max(1, Number(cardioDuration)),
+          rpe: cardioIntensity === 'High' ? 9 : cardioIntensity === 'Moderate' ? 7 : 5,
+        },
+      ],
+    });
+
+    if (effectiveCardioCalories > 0) {
+      logCalories(effectiveCardioCalories);
+    }
+
+    setCardioDistance('');
+    setCardioCaloriesOverride('');
+    showToast(`🔥 Logged ${cardioActivity} (${cardioDuration} min · ${effectiveCardioCalories} kcal)!`);
   };
 
   // Phase 2: Save Workout Session Handler
@@ -397,39 +700,49 @@ export const WellnessWorkspace: React.FC = () => {
         </button>
       </div>
 
-      {/* 3. Navigation Sub-Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#e4e9f1] pb-2 text-xs font-bold overflow-x-auto scrollbar-none whitespace-nowrap w-full max-w-full min-w-0">
+      {/* 3. Navigation Sub-Tabs (All tabs visible without horizontal sliding) */}
+      <div
+        data-testid="wellness-subtabs"
+        className="grid grid-cols-3 sm:inline-flex sm:flex-wrap gap-1.5 sm:gap-2 border-b border-[#e4e9f1] pb-2.5 text-xs font-bold w-full"
+      >
         <button
+          type="button"
           onClick={() => setActiveTab('OVERVIEW')}
-          className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
+          className={`px-2 sm:px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs ${
             activeTab === 'OVERVIEW'
               ? 'bg-[#d45b73] text-white shadow-xs'
-              : 'text-[#6f7c91] hover:text-[#243047] hover:bg-white'
+              : 'bg-white sm:bg-transparent text-[#6f7c91] hover:text-[#243047] hover:bg-white border border-[#e4e9f1] sm:border-transparent'
           }`}
         >
-          📊 Wellness Overview & Metrics
+          <Activity className="w-3.5 h-3.5 shrink-0" />
+          <span className="sm:hidden truncate">Overview</span>
+          <span className="hidden sm:inline">Wellness Overview & Metrics</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('WORKOUTS')}
-          className={`px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
+          className={`px-2 sm:px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs ${
             activeTab === 'WORKOUTS'
               ? 'bg-[#d45b73] text-white shadow-xs'
-              : 'text-[#6f7c91] hover:text-[#243047] hover:bg-white'
+              : 'bg-white sm:bg-transparent text-[#6f7c91] hover:text-[#243047] hover:bg-white border border-[#e4e9f1] sm:border-transparent'
           }`}
         >
-          <Dumbbell className="w-3.5 h-3.5" />
-          <span>Workouts & Movement Catalog</span>
+          <Dumbbell className="w-3.5 h-3.5 shrink-0" />
+          <span className="sm:hidden truncate">Workouts</span>
+          <span className="hidden sm:inline">Workouts & Movement Catalog</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('NUTRITION')}
-          className={`px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
+          className={`px-2 sm:px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs ${
             activeTab === 'NUTRITION'
               ? 'bg-[#d45b73] text-white shadow-xs'
-              : 'text-[#6f7c91] hover:text-[#243047] hover:bg-white'
+              : 'bg-white sm:bg-transparent text-[#6f7c91] hover:text-[#243047] hover:bg-white border border-[#e4e9f1] sm:border-transparent'
           }`}
         >
-          <Utensils className="w-3.5 h-3.5" />
-          <span>Clinical Nutrition & Meal Planner</span>
+          <Utensils className="w-3.5 h-3.5 shrink-0" />
+          <span className="sm:hidden truncate">Nutrition</span>
+          <span className="hidden sm:inline">Clinical Nutrition & Meal Planner</span>
         </button>
       </div>
 
@@ -747,6 +1060,247 @@ export const WellnessWorkspace: React.FC = () => {
             </div>
           </div>
 
+          {/* Workout Style & Equipment Switcher */}
+          <section className="p-4 sm:p-5 rounded-3xl bg-white border border-[#e4e9f1] shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#d45b73]" />
+                <h3 className="text-sm font-extrabold text-[#243047]">
+                  Workout Style & Available Equipment
+                </h3>
+              </div>
+              <span className="text-[11px] font-semibold text-[#6f7c91]">
+                Tailors your 7-day workout split automatically
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {WORKOUT_STYLE_OPTIONS.map((opt) => {
+                const isActive = (userInputs.workoutStyle || 'COMMERCIAL_GYM') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`workout-style-${opt.id}`}
+                    onClick={() => {
+                      const nextEquip: HomeEquipmentId[] =
+                        opt.id === 'HOME_GYM'
+                          ? userInputs.homeEquipment?.length
+                            ? userInputs.homeEquipment
+                            : ['DUMBBELLS', 'ADJUSTABLE_BENCH', 'FITNESS_BIKE', 'FLOOR_MAT']
+                          : userInputs.homeEquipment || [];
+                      updateWorkoutPreferences({ workoutStyle: opt.id as WorkoutStyle, homeEquipment: nextEquip });
+                      showToast(`Switched workout plan to ${opt.shortLabel}!`);
+                    }}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#fdebf0]/60 border-[#d45b73] shadow-xs'
+                        : 'bg-[#faf8f5] border-[#e4e9f1] hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-[#243047] flex items-center justify-between gap-1">
+                      <span>{opt.shortLabel}</span>
+                      {isActive && <CheckCircle2 className="w-3.5 h-3.5 text-[#d45b73] shrink-0" />}
+                    </div>
+                    <p className="text-[10px] text-[#6f7c91] mt-1 leading-snug">{opt.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Equipment Toggle Chips */}
+            <div className="pt-1 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mr-1">
+                Equipment:
+              </span>
+              {HOME_EQUIPMENT_OPTIONS.map((eq) => {
+                const activeList: HomeEquipmentId[] =
+                  userInputs.homeEquipment && userInputs.homeEquipment.length > 0
+                    ? userInputs.homeEquipment
+                    : ['DUMBBELLS', 'ADJUSTABLE_BENCH', 'FITNESS_BIKE', 'FLOOR_MAT'];
+                const isSelected = activeList.includes(eq.id);
+                return (
+                  <button
+                    key={eq.id}
+                    type="button"
+                    onClick={() => {
+                      const next = isSelected
+                        ? activeList.filter((item) => item !== eq.id)
+                        : [...activeList, eq.id];
+                      updateWorkoutPreferences({
+                        workoutStyle: (userInputs.workoutStyle as WorkoutStyle) || 'HOME_GYM',
+                        homeEquipment: next,
+                      });
+                      showToast(`Updated equipment: ${eq.shortLabel}`);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#17365d] text-white border-[#17365d]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {isSelected ? '✓ ' : '+ '}
+                    {eq.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Today's Prescribed Workout with Direct Logger */}
+          <section
+            data-testid="todays-workout-card"
+            className="p-4 sm:p-6 rounded-3xl bg-gradient-to-br from-white via-[#fff9fb] to-[#faf8f5] border border-[#d45b73]/25 shadow-xs space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#d45b73] uppercase tracking-wider">
+                  <Calendar className="w-4 h-4" />
+                  <span>
+                    {selectedPlanDay === todayWeekday.key
+                      ? `Today's Workout (${todayWeekday.key})`
+                      : `${selectedPlanDay} Workout Preview`}
+                  </span>
+                </div>
+                {activePlanRoutine ? (
+                  <>
+                    <h3 className="text-base sm:text-lg font-extrabold text-[#243047] mt-1">
+                      {activePlanRoutine.focusTitle}
+                    </h3>
+                    <p className="text-[11px] text-[#6f7c91] font-medium mt-0.5">
+                      {activePlanRoutine.dayName} · {activePlanRoutine.durationMin} min · {activePlanRoutine.targetIntensity}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="text-base font-extrabold text-[#243047] mt-1">
+                      Active Recovery & Mobility Day
+                    </h3>
+                    <p className="text-[11px] text-[#6f7c91] mt-0.5">
+                      Light walking, gentle stretching, or easy stationary bike flush.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {activePlanRoutine && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    logWorkoutMinutes(activePlanRoutine.durationMin);
+                    showToast(`💪 Completed ${activePlanRoutine.durationMin} min workout!`);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer shrink-0"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Log Full Session ({activePlanRoutine.durationMin}m)</span>
+                </button>
+              )}
+            </div>
+
+            {/* 7-Day Selector Strip */}
+            <div className="grid grid-cols-7 gap-1 bg-white p-1 rounded-2xl border border-[#e4e9f1]">
+              {WEEKDAYS_LIST.map((d) => {
+                const isToday = d.key === todayWeekday.key;
+                const isSelected = selectedPlanDay === d.key;
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => setSelectedPlanDay(d.key)}
+                    className={`py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex flex-col items-center ${
+                      isSelected
+                        ? 'bg-[#17365d] text-white shadow-xs'
+                        : isToday
+                        ? 'bg-[#fdebf0] text-[#d45b73]'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{d.short}</span>
+                    {isToday && (
+                      <span className={`text-[8px] font-extrabold ${isSelected ? 'text-amber-300' : 'text-[#d45b73]'}`}>
+                        Today
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activePlanRoutine ? (
+              <div className="space-y-2">
+                {activePlanRoutine.exercises.map((ex, idx) => {
+                  const prescribedId = `prescribed_${ex.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+                  const loggedCount = liveSets.filter((s) => s.exerciseId === prescribedId).length;
+                  return (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-2xl bg-white border border-[#e4e9f1] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <ExerciseDemoVisual
+                          exerciseName={ex.name}
+                          size="md"
+                          cues={ex.notes ? [ex.notes] : undefined}
+                        />
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-[#243047]">{ex.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-mono font-bold">
+                              {ex.sets} × {ex.reps}
+                            </span>
+                            {loggedCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                                ✓ {loggedCount} set{loggedCount > 1 ? 's' : ''} logged
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#6f7c91]">
+                            {ex.rpe} {ex.restSec > 0 ? `· Rest ${ex.restSec}s` : ''} · {ex.notes}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadExerciseIntoLogger(ex)}
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold cursor-pointer transition-all"
+                        >
+                          Load into Logger
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickLogPrescribedSet(ex)}
+                          className="px-2.5 py-1.5 rounded-xl bg-[#d45b73] hover:bg-[#b8485e] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all shadow-xs"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Log Set</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-emerald-900">
+                  Focus on 8,000 brisk steps, light bike flush, or 15 min mobility today.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logWorkoutMinutes(20);
+                    showToast('Logged 20 min Active Recovery!');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Log 20m Recovery
+                </button>
+              </div>
+            )}
+          </section>
+
           {/* Interactive Set-by-Set Workout Logger */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Left: Set Logger Form (col-span-7) */}
@@ -769,7 +1323,10 @@ export const WellnessWorkspace: React.FC = () => {
                   </label>
                   <select
                     value={activeExerciseId}
-                    onChange={(e) => setActiveExerciseId(e.target.value)}
+                    onChange={(e) => {
+                      setActiveExerciseId(e.target.value);
+                      setCustomExerciseName(null);
+                    }}
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white text-[#243047] focus:ring-2 focus:ring-[#d45b73]/20"
                   >
                     {EXERCISE_CATALOG.map((ex) => (
@@ -778,6 +1335,18 @@ export const WellnessWorkspace: React.FC = () => {
                       </option>
                     ))}
                   </select>
+                  {customExerciseName && (
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] bg-[#fdebf0]/60 text-[#d45b73] px-2.5 py-1 rounded-lg font-bold">
+                      <span className="truncate">Loaded: {customExerciseName}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomExerciseName(null)}
+                        className="ml-2 text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -794,19 +1363,26 @@ export const WellnessWorkspace: React.FC = () => {
                 </div>
               </div>
 
-              {/* Selected Exercise Form Cues Card */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                <div className="font-bold text-slate-800 flex items-center justify-between">
-                  <span>Target: {selectedExercise.targetSubMuscles}</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-extrabold">
-                    {selectedExercise.mechanics}
-                  </span>
+              {/* Selected Exercise Form Cues & Visual Demo Card */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-start gap-3">
+                <ExerciseDemoVisual
+                  exerciseName={customExerciseName || selectedExercise.name}
+                  size="lg"
+                  cues={selectedExercise.cues}
+                />
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="font-bold text-slate-800 flex items-center justify-between gap-2">
+                    <span className="truncate">Target: {selectedExercise.targetSubMuscles}</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-extrabold shrink-0">
+                      {selectedExercise.mechanics}
+                    </span>
+                  </div>
+                  <ul className="text-[11px] text-slate-600 list-disc list-inside space-y-0.5">
+                    {selectedExercise.cues.map((cue, idx) => (
+                      <li key={idx}>{cue}</li>
+                    ))}
+                  </ul>
                 </div>
-                <ul className="text-[11px] text-slate-600 list-disc list-inside space-y-0.5">
-                  {selectedExercise.cues.map((cue, idx) => (
-                    <li key={idx}>{cue}</li>
-                  ))}
-                </ul>
               </div>
 
               {/* Set Inputs: Weight, Reps, RPE */}
@@ -943,27 +1519,155 @@ export const WellnessWorkspace: React.FC = () => {
                 {filteredExercises.map((ex) => (
                   <div
                     key={ex.id}
-                    onClick={() => setActiveExerciseId(ex.id)}
+                    onClick={() => {
+                      setActiveExerciseId(ex.id);
+                      setCustomExerciseName(null);
+                    }}
                     className={`p-3 rounded-2xl transition-all cursor-pointer border ${
                       activeExerciseId === ex.id
                         ? 'border-[#d45b73] bg-[#fdebf0]/30'
                         : 'border-transparent hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#243047]">{ex.name}</span>
-                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#f5eee3] text-[#a47b3c]">
-                        {ex.muscleGroup}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[#6f7c91] mt-0.5 truncate">
-                      {ex.equipment} · {ex.difficulty}
+                    <div className="flex items-center gap-3">
+                      <ExerciseDemoVisual exerciseName={ex.name} size="sm" cues={ex.cues} />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#243047] truncate">{ex.name}</span>
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#f5eee3] text-[#a47b3c] shrink-0">
+                            {ex.muscleGroup}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#6f7c91] mt-0.5 truncate">
+                          {ex.equipment} · {ex.difficulty}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ))}
               </div>
             </section>
           </div>
+
+          {/* Dedicated Cardio & Conditioning Logger Card */}
+          <section
+            data-testid="cardio-logger-card"
+            className="bg-white border border-[#e4e9f1] rounded-3xl p-5 sm:p-6 shadow-xs space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#e4e9f1]">
+              <div className="flex items-center gap-3">
+                <ExerciseDemoVisual exerciseName={cardioActivity} size="md" />
+                <div>
+                  <h3 className="font-extrabold text-sm sm:text-base text-[#243047]">
+                    Cardio & Conditioning Logger
+                  </h3>
+                  <p className="text-[11px] text-[#6f7c91]">
+                    Tap visual for form cues · Bike, walk, run, HIIT, jump rope, or floor cardio
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold self-start sm:self-auto">
+                Est. ~{effectiveCardioCalories} kcal
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="lg:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Cardio Workout
+                </label>
+                <select
+                  data-testid="cardio-activity-select"
+                  value={cardioActivity}
+                  onChange={(e) => setCardioActivity(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white text-[#243047]"
+                >
+                  {CARDIO_ACTIVITIES.map((act) => (
+                    <option key={act.name} value={act.name}>
+                      {act.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Duration (min)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="300"
+                  value={cardioDuration}
+                  onChange={(e) => setCardioDuration(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Intensity
+                </label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['Low', 'Moderate', 'High'] as const).map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setCardioIntensity(level)}
+                      className={`py-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        cardioIntensity === level
+                          ? 'bg-[#17365d] text-white border-[#17365d]'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {level}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Distance (km, opt.)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  placeholder="e.g. 5.0"
+                  value={cardioDistance}
+                  onChange={(e) => setCardioDistance(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-slate-700 whitespace-nowrap">
+                  Est. Calories (kcal):
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder={String(computedCardioCalories)}
+                  value={cardioCaloriesOverride}
+                  onChange={(e) => setCardioCaloriesOverride(e.target.value)}
+                  className="w-28 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold"
+                />
+              </div>
+
+              <button
+                type="button"
+                data-testid="log-cardio-btn"
+                onClick={handleLogCardioSession}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#17365d] to-[#244b7a] hover:from-[#122b4a] hover:to-[#1d3d64] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              >
+                <Zap className="w-4 h-4 text-amber-300" />
+                <span>Log Cardio Session</span>
+              </button>
+            </div>
+          </section>
 
           {/* Past Workout Sessions History Log */}
           <section className="bg-white border border-[#e4e9f1] rounded-3xl p-6 shadow-xs space-y-4">

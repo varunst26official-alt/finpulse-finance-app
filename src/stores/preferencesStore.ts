@@ -27,6 +27,7 @@ export interface AppPreferences {
   // Personal Google Drive OAuth & File Metadata
   googleDriveEmail: string | null;
   googleDriveAccessToken: string | null;
+  googleDriveRefreshToken: string | null;
   googleDriveTokenExpiry: number | null;
   googleDriveFileId: string | null;
   customGoogleClientId: string | null;
@@ -41,6 +42,7 @@ export interface AppPreferences {
   setGoogleDriveAuth: (auth: {
     email?: string | null;
     accessToken?: string | null;
+    refreshToken?: string | null;
     tokenExpiry?: number | null;
     fileId?: string | null;
   }) => void;
@@ -66,6 +68,7 @@ export const usePreferencesStore = create<AppPreferences>()(
 
       googleDriveEmail: null,
       googleDriveAccessToken: null,
+      googleDriveRefreshToken: null,
       googleDriveTokenExpiry: null,
       googleDriveFileId: null,
       customGoogleClientId: null,
@@ -91,6 +94,8 @@ export const usePreferencesStore = create<AppPreferences>()(
           googleDriveEmail: auth.email !== undefined ? auth.email : state.googleDriveEmail,
           googleDriveAccessToken:
             auth.accessToken !== undefined ? auth.accessToken : state.googleDriveAccessToken,
+          googleDriveRefreshToken:
+            auth.refreshToken !== undefined ? auth.refreshToken : state.googleDriveRefreshToken,
           googleDriveTokenExpiry:
             auth.tokenExpiry !== undefined ? auth.tokenExpiry : state.googleDriveTokenExpiry,
           googleDriveFileId: auth.fileId !== undefined ? auth.fileId : state.googleDriveFileId,
@@ -102,6 +107,7 @@ export const usePreferencesStore = create<AppPreferences>()(
         set({
           googleDriveEmail: null,
           googleDriveAccessToken: null,
+          googleDriveRefreshToken: null,
           googleDriveTokenExpiry: null,
           googleDriveFileId: null,
           pendingDriveSync: false,

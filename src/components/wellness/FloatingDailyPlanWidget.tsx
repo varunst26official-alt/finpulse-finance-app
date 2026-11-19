@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useLifeOSStore } from '@/stores/lifeosStore';
-import { MealItem, WorkoutRoutineDay } from '@/services/adaptiveLifeEngine';
+import { MealItem, WorkoutRoutineDay, WORKOUT_STYLE_OPTIONS, HOME_EQUIPMENT_OPTIONS, WorkoutStyle, HomeEquipmentId } from '@/services/adaptiveLifeEngine';
 import { SUPPORTED_CUISINE_STYLES } from '@/services/locationService';
 import { backgroundTimerManager } from '@/services/backgroundTimerService';
+import { ExerciseDemoVisual } from '@/components/wellness/ExerciseDemoVisual';
 import {
   Dumbbell,
   Apple,
@@ -24,7 +25,7 @@ import {
   Bot,
   Key,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { useModalDismiss } from '@/hooks/useModalDismiss';
 
 const WEEKDAYS = [
@@ -54,11 +55,13 @@ export const FloatingDailyPlanWidget: React.FC = () => {
     detectAndApplyLocation,
     setUserLocation,
     regenerateWeeklyMealPlan,
+    updateWorkoutPreferences,
   } = useLifeOSStore();
 
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'ALL' | 'WORKOUT' | 'DIET'>('ALL');
   const [isAiConfigOpen, setIsAiConfigOpen] = useState(false);
+  const dragControls = useDragControls();
 
   // Modal dismiss & back button synchronization hooks
   useModalDismiss(isOpen, () => setIsOpen(false), 'daily-plan');
@@ -353,15 +356,31 @@ export const FloatingDailyPlanWidget: React.FC = () => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 40, scale: 0.96 }}
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+              drag="y"
+              dragControls={dragControls}
+              dragListener={false}
+              dragConstraints={{ top: 0 }}
+              dragElastic={{ top: 0, bottom: 0.45 }}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 90 || info.velocity.y > 450) {
+                  setIsOpen(false);
+                }
+              }}
               className="fixed bottom-0 sm:bottom-6 sm:right-6 z-50 w-full sm:w-[490px] max-w-full bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#e4e9f1] flex flex-col max-h-[min(90vh,calc(100dvh-1rem))] sm:max-h-[86vh] overflow-hidden overscroll-contain"
             >
               {/* Mobile Drawer Top Drag Bar */}
-              <div className="shrink-0 pt-3 pb-0 bg-[#17365d] sm:hidden flex justify-center">
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="shrink-0 pt-3 pb-1 bg-[#17365d] sm:hidden flex justify-center touch-none cursor-grab active:cursor-grabbing"
+              >
                 <div className="w-12 h-1.5 bg-white/40 rounded-full" />
               </div>
 
               {/* Header */}
-              <div className="p-4 sm:p-5 bg-gradient-to-r from-[#17365d] via-[#244b7a] to-[#17365d] text-white flex items-center justify-between shrink-0">
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="p-4 sm:p-5 bg-gradient-to-r from-[#17365d] via-[#244b7a] to-[#17365d] text-white flex items-center justify-between shrink-0 touch-none sm:touch-auto"
+              >
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-[#a47b3c] text-white flex items-center justify-center shadow-md shadow-[#a47b3c]/30">
                     <Activity className="w-5 h-5" />
@@ -383,6 +402,7 @@ export const FloatingDailyPlanWidget: React.FC = () => {
 
                 <div className="flex items-center gap-1">
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => setIsAiConfigOpen(true)}
                     className="p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                     title="Customize Regional AI Model & Cuisine"
@@ -390,6 +410,7 @@ export const FloatingDailyPlanWidget: React.FC = () => {
                     <SlidersHorizontal className="w-4 h-4 text-amber-300" />
                   </button>
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => setIsOpen(false)}
                     className="p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                   >
@@ -567,6 +588,64 @@ export const FloatingDailyPlanWidget: React.FC = () => {
                 {/* 2. Workout Section */}
                 {(activeTab === 'ALL' || activeTab === 'WORKOUT') && (
                   <div className="space-y-3">
+                    {/* Compact Workout Style Switcher */}
+                    <div className="p-2.5 rounded-2xl bg-[#faf8f5] border border-[#e4e9f1] space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+                          Workout Style
+                        </span>
+                        <select
+                          value={userInputs.workoutStyle || 'COMMERCIAL_GYM'}
+                          onChange={(e) => {
+                            const style = e.target.value as WorkoutStyle;
+                            const nextEquip: HomeEquipmentId[] =
+                              style === 'HOME_GYM'
+                                ? userInputs.homeEquipment?.length
+                                  ? userInputs.homeEquipment
+                                  : ['DUMBBELLS', 'ADJUSTABLE_BENCH', 'FITNESS_BIKE', 'FLOOR_MAT']
+                                : userInputs.homeEquipment || [];
+                            updateWorkoutPreferences({ workoutStyle: style, homeEquipment: nextEquip });
+                            showNotification('Updated workout plan style!');
+                          }}
+                          className="text-[11px] font-bold text-[#17365d] bg-white border border-slate-200 rounded-lg px-2 py-1 cursor-pointer max-w-[230px]"
+                        >
+                          {WORKOUT_STYLE_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.shortLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {(userInputs.workoutStyle || 'COMMERCIAL_GYM') === 'HOME_GYM' && (
+                        <div className="flex flex-wrap gap-1">
+                          {HOME_EQUIPMENT_OPTIONS.filter((eq) => eq.id !== 'BARBELL_MACHINES').map((eq) => {
+                            const activeList = userInputs.homeEquipment || ['DUMBBELLS', 'ADJUSTABLE_BENCH', 'FITNESS_BIKE', 'FLOOR_MAT'];
+                            const isSelected = activeList.includes(eq.id);
+                            return (
+                              <button
+                                key={eq.id}
+                                type="button"
+                                onClick={() => {
+                                  const next = isSelected
+                                    ? activeList.filter((x) => x !== eq.id)
+                                    : [...activeList, eq.id];
+                                  updateWorkoutPreferences({ workoutStyle: 'HOME_GYM', homeEquipment: next });
+                                }}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#17365d] text-white border-[#17365d]'
+                                    : 'bg-white text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {isSelected ? '✓ ' : '+ '}
+                                {eq.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="flex items-center justify-between">
                       <h4 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5 uppercase tracking-wider">
                         <Dumbbell className="w-4 h-4 text-[#d45b73]" />
@@ -649,13 +728,20 @@ export const FloatingDailyPlanWidget: React.FC = () => {
                           {currentRoutine.exercises.map((ex, idx) => (
                             <div
                               key={idx}
-                              className="p-2.5 rounded-xl bg-[#faf8f5] border border-slate-100 flex items-center justify-between text-xs font-medium"
+                              className="p-2.5 rounded-xl bg-[#faf8f5] border border-slate-100 flex items-center justify-between gap-2 text-xs font-medium"
                             >
-                              <div className="space-y-0.5">
-                                <span className="font-bold text-slate-800 block">• {ex.name}</span>
-                                {ex.notes && (
-                                  <span className="text-[10px] text-slate-500 block">{ex.notes}</span>
-                                )}
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <ExerciseDemoVisual
+                                  exerciseName={ex.name}
+                                  size="sm"
+                                  cues={ex.notes ? [ex.notes] : undefined}
+                                />
+                                <div className="space-y-0.5 min-w-0">
+                                  <span className="font-bold text-slate-800 block">{ex.name}</span>
+                                  {ex.notes && (
+                                    <span className="text-[10px] text-slate-500 block">{ex.notes}</span>
+                                  )}
+                                </div>
                               </div>
                               <div className="text-right shrink-0 font-mono font-bold text-slate-900 bg-white px-2 py-1 rounded-lg border border-slate-200">
                                 {ex.sets} × {ex.reps}

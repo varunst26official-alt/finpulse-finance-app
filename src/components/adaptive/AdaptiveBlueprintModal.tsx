@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLifeOSStore } from '@/stores/lifeosStore';
-import { UserAdaptiveInputs, computeAdaptiveBlueprint } from '@/services/adaptiveLifeEngine';
+import { UserAdaptiveInputs, computeAdaptiveBlueprint, WORKOUT_STYLE_OPTIONS, WorkoutStyle } from '@/services/adaptiveLifeEngine';
 import { useModalDismiss } from '@/hooks/useModalDismiss';
 import {
   Sparkles,
@@ -252,6 +252,31 @@ export const AdaptiveBlueprintModal: React.FC = () => {
                     <option value="MAX_BEAST">Maximum Beast Mode (1.90 PAL · 5-6 Days/Wk)</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Row 2b: Workout Style & Equipment */}
+              <div>
+                <label className="block mb-1 text-slate-600">Workout Style & Equipment</label>
+                <select
+                  value={formInputs.workoutStyle || 'COMMERCIAL_GYM'}
+                  onChange={(e) =>
+                    setFormInputs({
+                      ...formInputs,
+                      workoutStyle: e.target.value as WorkoutStyle,
+                      homeEquipment:
+                        e.target.value === 'HOME_GYM' && (!formInputs.homeEquipment || formInputs.homeEquipment.length === 0)
+                          ? ['DUMBBELLS', 'ADJUSTABLE_BENCH', 'FITNESS_BIKE', 'FLOOR_MAT']
+                          : formInputs.homeEquipment,
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[#faf8f5] border border-[#e4e9f1] text-xs font-bold text-slate-900 focus:border-[#a47b3c] focus:bg-white focus:outline-hidden cursor-pointer"
+                >
+                  {WORKOUT_STYLE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Row 3: Nutrition & Productivity */}

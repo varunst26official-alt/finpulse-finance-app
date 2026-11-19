@@ -2,8 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuthStore } from '@/stores/authStore';
 import { usePreferencesStore, StorageMode } from '@/stores/preferencesStore';
 import {
-  connectDriveWithAccessToken,
-  getConfiguredGoogleClientId,
   getNativeGoogleEnvironment,
   startGoogleDriveOAuthFlow,
 } from '@/services/googleDriveStorage';
@@ -26,7 +24,6 @@ import {
   HardDrive,
   Cloud,
   Server,
-  KeyRound,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -145,8 +142,7 @@ const FEATURE_SLIDES: FeatureSlide[] = [
 
 export const AuthScreen: React.FC = () => {
   const { login, register, loginAsDemo, loginLocalDevice, loginWithGoogleDrive } = useAuthStore();
-  const { storageMode, setStorageMode, googleDriveEmail, customGoogleClientId, setCustomGoogleClientId } =
-    usePreferencesStore();
+  const { storageMode, setStorageMode, googleDriveEmail } = usePreferencesStore();
   const [selectedStorage, setSelectedStorage] = useState<StorageMode>(storageMode || 'LOCAL_ONLY');
   const [mode, setMode] = useState<'login' | 'register'>('login');
 
@@ -155,9 +151,6 @@ export const AuthScreen: React.FC = () => {
   const [localLabelEmail, setLocalLabelEmail] = useState('');
 
   // Google Drive Form State
-  const [driveClientId, setDriveClientId] = useState(customGoogleClientId || '');
-  const [driveAccessToken, setDriveAccessToken] = useState('');
-  const [showDriveTokenInput, setShowDriveTokenInput] = useState(false);
   const [nativeDriveHint, setNativeDriveHint] = useState<string | null>(null);
 
   // Carousel State
@@ -240,29 +233,16 @@ export const AuthScreen: React.FC = () => {
 
   const handleGoogleDriveOAuth = async () => {
     setErrorMessage('');
-    if (driveClientId.trim() !== (customGoogleClientId || '')) {
-      setCustomGoogleClientId(driveClientId.trim() || null);
-    }
-    const res = await startGoogleDriveOAuthFlow();
-    if (!res.launched) {
-      setShowDriveTokenInput(true);
-      setErrorMessage(
-        'Google OAuth Client ID is not configured in this build. Enter your OAuth Client ID or paste a Google Drive Access Token below.'
-      );
-    }
-  };
-
-  const handleGoogleDriveTokenConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage('');
     setIsSubmitting(true);
     try {
-      const tokenRes = await connectDriveWithAccessToken(driveAccessToken);
-      if (!tokenRes.success || !tokenRes.email) {
-        setErrorMessage(tokenRes.error || 'Could not verify Google Drive access token.');
+      const res = await startGoogleDriveOAuthFlow();
+      if (!res.success) {
+        setErrorMessage(res.error || 'Could not complete Google Sign-In.');
         return;
       }
-      await loginWithGoogleDrive(tokenRes.email);
+      if (res.email) {
+        await loginWithGoogleDrive(res.email, res.name);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -679,68 +659,45 @@ export const AuthScreen: React.FC = () => {
               )}
 
               {googleDriveEmail ? (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => void loginWithGoogleDrive(googleDriveEmail)}
-                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
-                >
-                  <Cloud className="h-4 w-4" />
-                  <span>Continue as {googleDriveEmail}</span>
-                </button>
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => void loginWithGoogleDrive(googleDriveEmail)}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-md cursor-pointer disabled:opacity-50"
+                  >
+                    <Cloud className="h-4 w-4" />
+                    <span>{isSubmitting ? 'Syncing Drive Vault...' : `Continue as ${googleDriveEmail}`}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleGoogleDriveOAuth}
+                    className="w-full py-2 text-[11px] font-bold text-[#17365d] hover:underline cursor-pointer"
+                  >
+                    Use a different Google account
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
                   disabled={isSubmitting}
                   data-testid="connect-google-drive-btn"
                   onClick={handleGoogleDriveOAuth}
-                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-[#17365d] hover:bg-[#122b4a] text-white text-xs font-bold transition-all shadow-md cursor-pointer"
+                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-[#17365d] hover:bg-[#122b4a] text-white text-xs font-bold transition-all shadow-md cursor-pointer disabled:opacity-50"
                 >
                   <Cloud className="h-4 w-4 text-sky-300" />
-                  <span>
-                    {getConfiguredGoogleClientId() || driveClientId.trim()
-                      ? 'Connect Google Drive'
-                      : 'Configure Google Drive OAuth'}
-                  </span>
+                  <span>{isSubmitting ? 'Connecting Google...' : 'Continue with Google'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setShowDriveTokenInput(!showDriveTokenInput)}
-                className="text-[11px] font-bold text-[#17365d] hover:underline cursor-pointer flex items-center gap-1"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>{showDriveTokenInput ? 'Hide OAuth / Token Setup' : 'Enter OAuth Client ID or Access Token'}</span>
-              </button>
-
-              {showDriveTokenInput && (
-                <form onSubmit={handleGoogleDriveTokenConnect} className="space-y-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                  <input
-                    type="text"
-                    placeholder="Google OAuth Client ID (optional)"
-                    value={driveClientId}
-                    onChange={(e) => setDriveClientId(e.target.value)}
-                    className="w-full h-10 rounded-xl bg-white border border-slate-200 px-3 text-[11px] font-mono text-slate-900"
-                  />
-                  <input
-                    type="password"
-                    required
-                    placeholder="Google OAuth Access Token (drive.appdata)"
-                    value={driveAccessToken}
-                    onChange={(e) => setDriveAccessToken(e.target.value)}
-                    className="w-full h-10 rounded-xl bg-white border border-slate-200 px-3 text-[11px] font-mono text-slate-900"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
-                  >
-                    {isSubmitting ? 'Verifying & Syncing...' : 'Verify Token & Open Drive Vault'}
-                  </button>
-                </form>
-              )}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 font-medium flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                <span>
+                  Quantra only accesses its own private app folder (<code className="font-mono">appDataFolder</code>) and cannot view your personal Drive files.
+                </span>
+              </div>
             </div>
           ) : mode === 'login' ? (
             /* ============================================================== */

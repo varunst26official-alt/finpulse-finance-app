@@ -33,7 +33,11 @@ export function App() {
   useEffect(() => {
     initModalBackSystem();
     initUserStorageAutoSave();
-    void consumeGoogleOAuthHashIfPresent();
+    void consumeGoogleOAuthHashIfPresent().then((res) => {
+      if (res.connected && res.email) {
+        void useAuthStore.getState().loginWithGoogleDrive(res.email, res.name);
+      }
+    });
     if (isAuthenticated && user) {
       loadUserScopedData(user);
       // Only sync with remote Quantra Cloud backend when user chose QUANTRA_CLOUD mode

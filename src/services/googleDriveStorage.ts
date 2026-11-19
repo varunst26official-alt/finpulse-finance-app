@@ -7,12 +7,25 @@ const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const DRIVE_FILES_API = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
 const VAULT_FILENAME = 'quantra_lifeos_vault_v1.json';
+const DEFAULT_WEB_CLIENT_ID =
+  '121130389984-l7vhkr1j4nf2ccsvakukuhpacpb4g74p.apps.googleusercontent.com';
 
 interface NativeGoogleDriveAuthPlugin {
   checkEnvironment(): Promise<{
     hasGooglePlayServices: boolean;
     deviceAccountCount: number;
     suggestedEmail?: string;
+  }>;
+  signInWithGoogle(): Promise<{
+    accessToken: string;
+    refreshToken?: string;
+    expiresIn: number;
+    email?: string;
+    displayName?: string;
+  }>;
+  refreshAccessToken(options: { refreshToken: string }): Promise<{
+    accessToken: string;
+    expiresIn: number;
   }>;
   openOAuthBrowser(options: { authUrl: string }): Promise<{ launched: boolean }>;
 }
@@ -28,13 +41,13 @@ export interface DriveSyncResult {
   remotePayload?: QuantraVaultPayload;
 }
 
-export function getConfiguredGoogleClientId(): string | null {
+export function getConfiguredGoogleClientId(): string {
   const custom = usePreferencesStore.getState().customGoogleClientId;
   if (custom && custom.trim()) return custom.trim();
   if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) {
     return String(import.meta.env.VITE_GOOGLE_CLIENT_ID).trim();
   }
-  return null;
+  return DEFAULT_WEB_CLIENT_ID;
 }
 
 export async function getNativeGoogleEnvironment(): Promise<{
@@ -53,22 +66,52 @@ export async function getNativeGoogleEnvironment(): Promise<{
 }
 
 export function hasValidDriveToken(): boolean {
-  const { googleDriveAccessToken, googleDriveTokenExpiry } = usePreferencesStore.getState();
-  if (!googleDriveAccessToken) return false;
-  if (googleDriveTokenExpiry && Date.now() > googleDriveTokenExpiry - 60_000) {
-    return false;
+  const { googleDriveAccessToken, googleDriveTokenExpiry, googleDriveRefreshToken } =
+    usePreferencesStore.getState();
+  if (!googleDriveAccessToken && !googleDriveRefreshToken) return false;
+  if (googleDriveAccessToken && (!googleDriveTokenExpiry || Date.now() < googleDriveTokenExpiry - 60_000)) {
+    return true;
   }
-  return true;
+  return Boolean(Capacitor.isNativePlatform() && googleDriveRefreshToken);
+}
+
+async function ensureFreshAccessToken(): Promise<string | null> {
+  const prefs = usePreferencesStore.getState();
+  const isFresh =
+    prefs.googleDriveAccessToken &&
+    (!prefs.googleDriveTokenExpiry || Date.now() < prefs.googleDriveTokenExpiry - 60_000);
+
+  if (isFresh && prefs.googleDriveAccessToken) {
+    return prefs.googleDriveAccessToken;
+  }
+
+  if (Capacitor.isNativePlatform() && prefs.googleDriveRefreshToken) {
+    try {
+      const refreshed = await NativeGoogleDriveAuth.refreshAccessToken({
+        refreshToken: prefs.googleDriveRefreshToken,
+      });
+      prefs.setGoogleDriveAuth({
+        accessToken: refreshed.accessToken,
+        tokenExpiry: Date.now() + (refreshed.expiresIn || 3600) * 1000,
+      });
+      return refreshed.accessToken;
+    } catch (err) {
+      console.warn('[GoogleDrive] Silent token refresh failed:', err);
+    }
+  }
+
+  return null;
 }
 
 /**
- * Verifies a Google OAuth2 Access Token against Google's userinfo/tokeninfo endpoint
- * and persists the connected Drive email in preferences.
+ * Verifies a Google OAuth2 Access Token against Google's userinfo endpoint
+ * and persists the connected Drive email & optional refresh token.
  */
 export async function connectDriveWithAccessToken(
   accessToken: string,
-  expiresInSeconds = 3600
-): Promise<{ success: boolean; email?: string; error?: string }> {
+  expiresInSeconds = 3600,
+  refreshToken?: string
+): Promise<{ success: boolean; email?: string; name?: string; error?: string }> {
   const cleanToken = accessToken.trim();
   if (!cleanToken) {
     return { success: false, error: 'Access token cannot be empty.' };
@@ -82,92 +125,118 @@ export async function connectDriveWithAccessToken(
     if (!res.ok) {
       return {
         success: false,
-        error: `Google rejected the token (HTTP ${res.status}). Ensure scope includes drive.appdata.`,
+        error: `Google rejected the session (HTTP ${res.status}).`,
       };
     }
 
     const info = await res.json();
     const email = info.email || 'google-drive-user@gmail.com';
+    const name = info.name || info.given_name || undefined;
 
     usePreferencesStore.getState().setGoogleDriveAuth({
       email,
       accessToken: cleanToken,
+      refreshToken: refreshToken ?? usePreferencesStore.getState().googleDriveRefreshToken,
       tokenExpiry: Date.now() + expiresInSeconds * 1000,
     });
 
-    return { success: true, email };
+    return { success: true, email, name };
   } catch (err: any) {
     return {
       success: false,
-      error: err?.message || 'Network error while verifying Google Drive token.',
+      error: err?.message || 'Network error while verifying Google account.',
     };
   }
 }
 
 /**
- * Launches Web OAuth2 Token flow (or Android system browser OAuth if Client ID is configured).
+ * 1-Tap Google Sign-In for Drive Sync:
+ * - On Android: Native PKCE flow returning access + refresh tokens directly into the app.
+ * - On Web: Browser OAuth2 redirect using Web Client ID.
  */
 export async function startGoogleDriveOAuthFlow(): Promise<{
-  launched: boolean;
-  reason?: string;
+  success: boolean;
+  launched?: boolean;
+  email?: string;
+  name?: string;
+  error?: string;
 }> {
-  const clientId = getConfiguredGoogleClientId();
-  if (!clientId) {
-    return {
-      launched: false,
-      reason: 'MISSING_CLIENT_ID',
-    };
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const nativeAuth = await NativeGoogleDriveAuth.signInWithGoogle();
+      if (nativeAuth.email) {
+        usePreferencesStore.getState().setGoogleDriveAuth({
+          email: nativeAuth.email,
+          accessToken: nativeAuth.accessToken,
+          refreshToken: nativeAuth.refreshToken || nativeAuth.email,
+          tokenExpiry: Date.now() + (nativeAuth.expiresIn || 3300) * 1000,
+        });
+        return {
+          success: true,
+          email: nativeAuth.email,
+          name: nativeAuth.displayName,
+        };
+      }
+      const verified = await connectDriveWithAccessToken(
+        nativeAuth.accessToken,
+        nativeAuth.expiresIn || 3300,
+        nativeAuth.refreshToken
+      );
+      if (!verified.success || !verified.email) {
+        return { success: false, error: verified.error || 'Could not verify Google account.' };
+      }
+      return {
+        success: true,
+        email: verified.email,
+        name: verified.name,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Google Sign-In was cancelled or failed.',
+      };
+    }
   }
 
-  const redirectUri = Capacitor.isNativePlatform()
-    ? `${window.location.origin}/oauth-callback`
-    : `${window.location.origin}${window.location.pathname}`;
-
+  const clientId = getConfiguredGoogleClientId();
+  const redirectUri = `${window.location.origin}${window.location.pathname}`;
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: 'token',
     scope: `${DRIVE_SCOPE} email profile`,
     include_granted_scopes: 'true',
-    prompt: 'consent',
+    prompt: 'select_account consent',
   });
 
-  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-
-  if (Capacitor.isNativePlatform()) {
-    try {
-      await NativeGoogleDriveAuth.openOAuthBrowser({ authUrl });
-      return { launched: true };
-    } catch {
-      return { launched: false, reason: 'BROWSER_LAUNCH_FAILED' };
-    }
-  }
-
-  window.location.assign(authUrl);
-  return { launched: true };
+  window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+  return { success: true, launched: true };
 }
 
 /**
- * Parses OAuth2 implicit token returned in URL hash after browser redirect.
+ * Parses OAuth2 implicit token returned in URL hash after browser redirect (Web).
  */
-export async function consumeGoogleOAuthHashIfPresent(): Promise<boolean> {
-  if (typeof window === 'undefined' || !window.location.hash) return false;
+export async function consumeGoogleOAuthHashIfPresent(): Promise<{
+  connected: boolean;
+  email?: string;
+  name?: string;
+}> {
+  if (typeof window === 'undefined' || !window.location.hash) return { connected: false };
   const hash = window.location.hash.replace(/^#/, '');
-  if (!hash.includes('access_token=')) return false;
+  if (!hash.includes('access_token=')) return { connected: false };
 
   const params = new URLSearchParams(hash);
   const token = params.get('access_token');
   const expiresIn = Number(params.get('expires_in') || 3600);
-  if (!token) return false;
+  if (!token) return { connected: false };
 
   const result = await connectDriveWithAccessToken(token, expiresIn);
   if (result.success) {
     usePreferencesStore.getState().setStorageMode('GOOGLE_DRIVE', true);
-    // Clean token from URL hash
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    return true;
+    return { connected: true, email: result.email, name: result.name };
   }
-  return false;
+  return { connected: false };
 }
 
 async function findVaultFileInAppData(
@@ -203,13 +272,6 @@ export async function pullVaultFromGoogleDrive(
   passphrase?: string
 ): Promise<DriveSyncResult> {
   const prefs = usePreferencesStore.getState();
-  if (!hasValidDriveToken() || !prefs.googleDriveAccessToken) {
-    return {
-      success: false,
-      action: 'AUTH_REQUIRED',
-      message: 'Google Drive session expired or not connected.',
-    };
-  }
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
@@ -219,8 +281,16 @@ export async function pullVaultFromGoogleDrive(
     };
   }
 
+  const token = await ensureFreshAccessToken();
+  if (!token) {
+    return {
+      success: false,
+      action: 'AUTH_REQUIRED',
+      message: 'Please sign in with Google to sync Drive.',
+    };
+  }
+
   try {
-    const token = prefs.googleDriveAccessToken;
     const existing = await findVaultFileInAppData(token);
     if (!existing) {
       return {
@@ -271,9 +341,10 @@ export async function pullVaultFromGoogleDrive(
       remotePayload,
     };
   } catch (err: any) {
-    const msg = err?.message === 'DRIVE_TOKEN_EXPIRED'
-      ? 'Google Drive token expired. Reconnect in Data Settings.'
-      : err?.message || 'Failed to read from Google Drive.';
+    const msg =
+      err?.message === 'DRIVE_TOKEN_EXPIRED'
+        ? 'Google Drive session expired. Tap Reconnect Google in Data Settings.'
+        : err?.message || 'Failed to read from Google Drive.';
     prefs.setSyncStatus({ lastSyncError: msg });
     return {
       success: false,
@@ -304,17 +375,17 @@ export async function pushVaultToGoogleDrive(
     };
   }
 
-  if (!hasValidDriveToken() || !prefs.googleDriveAccessToken) {
+  const token = await ensureFreshAccessToken();
+  if (!token) {
     prefs.setSyncStatus({ pendingDriveSync: true });
     return {
       success: false,
       action: 'AUTH_REQUIRED',
-      message: 'Google Drive authorization required.',
+      message: 'Connect your Google account to sync.',
     };
   }
 
   try {
-    const token = prefs.googleDriveAccessToken;
     let fileId = prefs.googleDriveFileId;
 
     if (!fileId) {
@@ -382,9 +453,10 @@ export async function pushVaultToGoogleDrive(
       updatedAt: nowIso,
     };
   } catch (err: any) {
-    const msg = err?.message === 'DRIVE_TOKEN_EXPIRED'
-      ? 'Google Drive token expired. Reconnect in Data Settings.'
-      : err?.message || 'Failed to sync to Google Drive.';
+    const msg =
+      err?.message === 'DRIVE_TOKEN_EXPIRED'
+        ? 'Google Drive session expired. Tap Reconnect Google in Data Settings.'
+        : err?.message || 'Failed to sync to Google Drive.';
     prefs.setSyncStatus({
       pendingDriveSync: true,
       lastSyncError: msg,

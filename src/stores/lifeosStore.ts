@@ -38,6 +38,8 @@ const DEFAULT_USER_INPUTS: UserAdaptiveInputs = {
   dietaryPreference: '',
   workHoursPerDay: '',
   riskProfile: '',
+  workoutStyle: '',
+  homeEquipment: ['DUMBBELLS', 'ADJUSTABLE_BENCH', 'FITNESS_BIKE', 'FLOOR_MAT'],
 };
 
 const INITIAL_BLUEPRINT = computeAdaptiveBlueprint(DEFAULT_USER_INPUTS);
@@ -61,6 +63,7 @@ interface LifeOSState {
   isAiModalOpen: boolean;
   setIsAiModalOpen: (isOpen: boolean) => void;
   generateAndApplyBlueprint: (customInputs?: Partial<UserAdaptiveInputs>) => void;
+  updateWorkoutPreferences: (updates: Pick<UserAdaptiveInputs, 'workoutStyle' | 'homeEquipment'>) => void;
 
   // Tasks & Agenda
   tasks: TaskItem[];
@@ -252,6 +255,20 @@ export const useLifeOSStore = create<LifeOSState>()(
         }).catch(() => {});
 
         get().regenerateWeeklyMealPlan().catch(() => {});
+      },
+
+      updateWorkoutPreferences: (updates) => {
+        const state = get();
+        const mergedInputs: UserAdaptiveInputs = {
+          ...state.userInputs,
+          ...updates,
+        };
+        const blueprint = computeAdaptiveBlueprint(mergedInputs);
+        set({
+          userInputs: mergedInputs,
+          activeBlueprint: blueprint,
+        });
+        api.lifeos.saveBlueprint(mergedInputs, blueprint).catch(() => {});
       },
 
       tasks: [],

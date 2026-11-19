@@ -33,6 +33,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Google OAuth 2.0 PKCE Redirect Handler -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.googleusercontent.apps.121130389984-03e7akhq7al1404lt878bdjd7oqlhj1i" />
+            </intent-filter>
+
         </activity>
 
         <!-- Persistent Foreground Timer Service with Live Chronometer & Lock Screen Presence -->
