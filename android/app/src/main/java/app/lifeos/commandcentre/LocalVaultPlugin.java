@@ -2,11 +2,13 @@ package app.lifeos.commandcentre;
 
 import android.os.Environment;
 import android.util.Log;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -156,5 +158,63 @@ public class LocalVaultPlugin extends Plugin {
             Log.e(TAG, "exportBackup failed", e);
             call.reject("Failed to export backup: " + e.getMessage(), e);
         }
+    }
+
+    @PluginMethod
+    public void listVaults(PluginCall call) {
+        try {
+            File dir = new File(getContext().getFilesDir(), VAULT_DIR);
+            JSArray vaults = new JSArray();
+            if (dir.exists() && dir.isDirectory()) {
+                File[] files = dir.listFiles((d, name) -> name.endsWith(".json"));
+                if (files != null) {
+                    for (File f : files) {
+                        JSObject item = new JSObject();
+                        String rawName = f.getName();
+                        String key = rawName.substring(0, rawName.length() - 5);
+                        item.put("key", key);
+                        item.put("sizeBytes", f.length());
+                        item.put("updatedAt", f.lastModified());
+
+                        // Peek lightweight metadata (folderName, displayName) from file
+                        try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)
+                        )) {
+                            StringBuilder sb = new StringBuilder();
+                            char[] buf = new char[1024];
+                            int read = reader.read(buf);
+                            if (read > 0) {
+                                sb.append(buf, 0, read);
+                                String head = sb.toString();
+                                String folderMatch = extractJsonField(head, "folderName");
+                                String userMatch = extractJsonField(head, "userDisplayName");
+                                String emailMatch = extractJsonField(head, "userEmail");
+                                if (folderMatch != null) item.put("folderName", folderMatch);
+                                if (userMatch != null) item.put("displayName", userMatch);
+                                if (emailMatch != null) item.put("userEmail", emailMatch);
+                            }
+                        } catch (Exception ignored) {}
+
+                        vaults.put(item);
+                    }
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("vaults", vaults);
+            call.resolve(ret);
+        } catch (Exception e) {
+            Log.e(TAG, "listVaults failed", e);
+            call.reject("Failed to list vaults: " + e.getMessage(), e);
+        }
+    }
+
+    private String extractJsonField(String jsonHead, String fieldName) {
+        String token = "\"" + fieldName + "\":\"";
+        int idx = jsonHead.indexOf(token);
+        if (idx < 0) return null;
+        int start = idx + token.length();
+        int end = jsonHead.indexOf("\"", start);
+        if (end < 0) return null;
+        return jsonHead.substring(start, end);
     }
 }

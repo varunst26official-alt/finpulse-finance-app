@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Eye, X } from 'lucide-react';
 
 export type ExercisePoseKey =
@@ -327,6 +328,21 @@ interface ExerciseDemoVisualProps {
   allowZoom?: boolean;
 }
 
+const REALISTIC_EXERCISE_IMAGES: Partial<Record<ExercisePoseKey, string>> = {
+  bench_press: '/exercises/bench_press.jpg',
+  shoulder_press: '/exercises/shoulder_press.jpg',
+  lateral_raise: '/exercises/lateral_raise.jpg',
+  row: '/exercises/row.jpg',
+  squat: '/exercises/squat.jpg',
+  split_squat: '/exercises/split_squat.jpg',
+  pushup: '/exercises/pushup.jpg',
+  plank: '/exercises/plank.jpg',
+  bike: '/exercises/bike.jpg',
+  hiit_floor: '/exercises/hiit_floor.jpg',
+  rowing: '/exercises/rowing.jpg',
+  swimming: '/exercises/swimming.jpg',
+};
+
 export const ExerciseDemoVisual: React.FC<ExerciseDemoVisualProps> = ({
   exerciseName,
   size = 'md',
@@ -334,12 +350,14 @@ export const ExerciseDemoVisual: React.FC<ExerciseDemoVisualProps> = ({
   allowZoom = true,
 }) => {
   const [isZoomOpen, setIsZoomOpen] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
   const pose = resolveExercisePoseKey(exerciseName);
   const meta = POSE_LABELS[pose];
+  const realisticImg = !imgFailed ? REALISTIC_EXERCISE_IMAGES[pose] : undefined;
 
   const boxSize =
-    size === 'sm' ? 'w-12 h-12 rounded-xl' : size === 'lg' ? 'w-20 h-20 rounded-2xl' : 'w-14 h-14 rounded-2xl';
-  const svgSize = size === 'sm' ? 'w-10 h-10' : size === 'lg' ? 'w-16 h-16' : 'w-12 h-12';
+    size === 'sm' ? 'w-14 h-10 rounded-xl' : size === 'lg' ? 'w-24 h-16 rounded-2xl' : 'w-16 h-11 rounded-xl';
+  const svgSize = size === 'sm' ? 'w-9 h-9' : size === 'lg' ? 'w-14 h-14' : 'w-10 h-10';
 
   return (
     <>
@@ -351,61 +369,92 @@ export const ExerciseDemoVisual: React.FC<ExerciseDemoVisualProps> = ({
           setIsZoomOpen(true);
         }}
         title={allowZoom ? `View form guide: ${exerciseName}` : meta.title}
-        className={`relative shrink-0 ${boxSize} bg-gradient-to-br ${meta.bg} border border-[#e4e9f1] flex items-center justify-center overflow-hidden group ${
+        className={`relative shrink-0 ${boxSize} ${
+          realisticImg ? 'bg-white' : `bg-gradient-to-br ${meta.bg}`
+        } border border-[#e4e9f1] flex items-center justify-center overflow-hidden group ${
           allowZoom ? 'cursor-pointer hover:border-[#d45b73] transition-all' : 'cursor-default'
         }`}
       >
-        <PoseSvg pose={pose} className={svgSize} />
+        {realisticImg ? (
+          <img
+            src={realisticImg}
+            alt={exerciseName}
+            onError={() => setImgFailed(true)}
+            className="w-full h-full object-contain p-0.5"
+          />
+        ) : (
+          <PoseSvg pose={pose} className={svgSize} />
+        )}
         {allowZoom && (
-          <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-white/90 text-[#17365d] flex items-center justify-center shadow-2xs opacity-80 group-hover:opacity-100">
+          <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-white/95 text-[#17365d] flex items-center justify-center shadow-2xs opacity-85 group-hover:opacity-100">
             <Eye className="w-2.5 h-2.5" />
           </span>
         )}
       </button>
 
-      {allowZoom && isZoomOpen && (
-        <div
-          onClick={() => setIsZoomOpen(false)}
-          className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-        >
+      {allowZoom &&
+        isZoomOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white rounded-3xl border border-[#e4e9f1] shadow-2xl overflow-hidden"
+            onClick={() => setIsZoomOpen(false)}
+            className="fixed inset-0 z-[150] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
           >
-            <div className="px-4 py-3 bg-[#17365d] text-white flex items-center justify-between">
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  {meta.title}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-3xl border border-[#e4e9f1] shadow-2xl overflow-hidden"
+            >
+              <div className="px-4 py-3 bg-[#17365d] text-white flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    {meta.title}
+                  </div>
+                  <h4 className="text-sm font-extrabold text-white">{exerciseName}</h4>
                 </div>
-                <h4 className="text-sm font-extrabold text-white">{exerciseName}</h4>
+                <button
+                  type="button"
+                  onClick={() => setIsZoomOpen(false)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsZoomOpen(false)}
-                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className={`p-6 bg-gradient-to-br ${meta.bg} flex items-center justify-center`}>
-              <PoseSvg pose={pose} className="w-40 h-40" />
-            </div>
-
-            <div className="p-4 space-y-2 text-xs">
-              <div className="font-extrabold text-[#243047]">Key Form Cues:</div>
-              <p className="text-slate-600 font-medium">{meta.cue}</p>
-              {cues && cues.length > 0 && (
-                <ul className="list-disc list-inside text-slate-600 space-y-0.5 pt-1">
-                  {cues.map((c, i) => (
-                    <li key={i}>{c}</li>
-                  ))}
-                </ul>
+              {realisticImg ? (
+                <div className="bg-white p-3 border-b border-[#e4e9f1]">
+                  <img
+                    src={realisticImg}
+                    alt={`${exerciseName} form guide`}
+                    onError={() => setImgFailed(true)}
+                    className="w-full h-52 object-contain rounded-2xl bg-white"
+                  />
+                  <div className="mt-2 flex items-center justify-around text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100">1. Start Position</span>
+                    <span className="text-rose-600">→ Target Muscles</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700">2. Peak / Finish</span>
+                  </div>
+                </div>
+              ) : (
+                <div className={`p-6 bg-gradient-to-br ${meta.bg} flex items-center justify-center`}>
+                  <PoseSvg pose={pose} className="w-40 h-40" />
+                </div>
               )}
+
+              <div className="p-4 space-y-2 text-xs">
+                <div className="font-extrabold text-[#243047]">Key Form Cues:</div>
+                <p className="text-slate-600 font-medium">{meta.cue}</p>
+                {cues && cues.length > 0 && (
+                  <ul className="list-disc list-inside text-slate-600 space-y-0.5 pt-1">
+                    {cues.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </>
   );
 };

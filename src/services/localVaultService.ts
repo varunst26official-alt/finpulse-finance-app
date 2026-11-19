@@ -6,8 +6,18 @@ export interface QuantraVaultPayload {
   updatedAt: string;
   deviceId: string;
   userEmail: string;
+  userDisplayName?: string;
+  folderName?: string;
   financeState: Record<string, any>;
   lifeosState: Record<string, any>;
+}
+
+export interface LocalVaultSummary {
+  folderName: string;
+  displayName: string;
+  userKey: string;
+  sizeBytes: number;
+  updatedAt: number;
 }
 
 export interface LocalVaultStats {
@@ -23,6 +33,16 @@ interface NativeLocalVaultPlugin {
   deleteVault(options: { key: string }): Promise<{ deleted: boolean }>;
   statVault(options: { key: string }): Promise<{ exists: boolean; path: string; sizeBytes: number; updatedAt: number }>;
   exportBackup(options: { fileName: string; data: string }): Promise<{ success: boolean; path: string }>;
+  listVaults(): Promise<{
+    vaults: Array<{
+      key: string;
+      folderName?: string;
+      displayName?: string;
+      userEmail?: string;
+      sizeBytes: number;
+      updatedAt: number;
+    }>;
+  }>;
 }
 
 const NativeLocalVault = registerPlugin<NativeLocalVaultPlugin>('LocalVault');
@@ -42,6 +62,8 @@ export async function writeLocalDeviceVault(
       JSON.stringify({
         updatedAt: payload.updatedAt,
         deviceId: payload.deviceId,
+        userDisplayName: payload.userDisplayName,
+        folderName: payload.folderName,
         sizeBytes: serialized.length,
       })
     );
@@ -112,6 +134,54 @@ export async function deleteLocalDeviceVault(userKey: string): Promise<void> {
   try {
     await NativeLocalVault.deleteVault({ key: userKey });
   } catch {}
+}
+
+export async function listLocalDeviceVaults(): Promise<LocalVaultSummary[]> {
+  const results = new Map<string, LocalVaultSummary>();
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await NativeLocalVault.listVaults();
+      for (const v of res.vaults || []) {
+        const folderName =
+          v.folderName ||
+          v.key.replace(/^lifeos_usr_/, '').replace(/_local_device$/, '');
+        results.set(v.key, {
+          folderName,
+          displayName: v.displayName || folderName,
+          userKey: v.key,
+          sizeBytes: v.sizeBytes || 0,
+          updatedAt: v.updatedAt || Date.now(),
+        });
+      }
+    } catch (err) {
+      console.warn('[LocalVault] Native listVaults failed:', err);
+    }
+  }
+
+  // Also scan localStorage for any local device vaults not yet listed
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.endsWith('_vault_meta')) continue;
+      const userKey = k.replace(/_vault_meta$/, '');
+      if (results.has(userKey)) continue;
+      const metaRaw = localStorage.getItem(k);
+      const meta = metaRaw ? JSON.parse(metaRaw) : {};
+      const folderName =
+        meta.folderName ||
+        userKey.replace(/^lifeos_usr_/, '').replace(/_local_device$/, '');
+      results.set(userKey, {
+        folderName,
+        displayName: meta.userDisplayName || folderName,
+        userKey,
+        sizeBytes: meta.sizeBytes || 0,
+        updatedAt: meta.updatedAt ? new Date(meta.updatedAt).getTime() : Date.now(),
+      });
+    }
+  } catch {}
+
+  return Array.from(results.values()).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function getLocalVaultStats(userKey: string): Promise<LocalVaultStats> {

@@ -6,6 +6,8 @@ import { useTourStore } from './tourStore';
 import { usePreferencesStore } from './preferencesStore';
 import { api, ApiError } from '@/services/apiClient';
 import {
+  getUserStorageKey,
+  hydrateStoresFromVault,
   loadUserScopedData,
   saveUserScopedData,
   clearActiveUserStores,
@@ -13,6 +15,7 @@ import {
   pullUserDataFromGoogleDrive,
   syncUserDataToCloud,
 } from '@/services/userStorage';
+import { readLocalDeviceVault } from '@/services/localVaultService';
 
 export interface UserProfile {
   id: string;
@@ -372,27 +375,37 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      loginLocalDevice: async (fullName, email) => {
+      loginLocalDevice: async (fullName, folderName) => {
         const cleanName = (fullName || '').trim();
-        if (!cleanName) {
-          return { success: false, error: 'Please enter your name for your local device vault.' };
+        const rawFolder = (folderName || cleanName).trim();
+        if (!cleanName && !rawFolder) {
+          return { success: false, error: 'Please enter your User Name and Data Folder Name.' };
         }
         set({ isLoading: true });
         clearActiveUserStores();
         api.auth.logout();
 
-        const slug = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'local';
-        const localEmail = (email || `${slug}@local.device`).toLowerCase().trim();
+        const folderSlug =
+          rawFolder
+            .toLowerCase()
+            .replace(/@local\.device$/, '')
+            .replace(/[^a-z0-9_-]/g, '_')
+            .replace(/^_+|_+$/g, '') || 'default_vault';
+        const displayName = cleanName || rawFolder;
+        const localEmail = `${folderSlug}@local.device`;
 
         usePreferencesStore.getState().setStorageMode('LOCAL_ONLY', true);
 
         const localUser: UserProfile = {
-          id: `local_${slug}`,
-          fullName: cleanName,
+          id: `local_${folderSlug}`,
+          fullName: displayName,
           email: localEmail,
           investorType: 'RETAIL',
           joinedDate: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
         };
+
+        const userKey = getUserStorageKey(localUser);
+        const existingVault = await readLocalDeviceVault(userKey);
 
         set({
           user: localUser,
@@ -402,8 +415,12 @@ export const useAuthStore = create<AuthState>()(
           isLoading: false,
         });
 
-        loadUserScopedData(localUser);
-        saveUserScopedData(localUser);
+        if (existingVault) {
+          await hydrateStoresFromVault(localUser, existingVault);
+        } else {
+          loadUserScopedData(localUser);
+          saveUserScopedData(localUser);
+        }
         return { success: true };
       },
 

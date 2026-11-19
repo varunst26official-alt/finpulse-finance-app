@@ -53,12 +53,18 @@ export function buildCurrentVaultPayload(user: UserProfile | null): QuantraVault
   const finState = useFinanceStore.getState();
   const lifeState = useLifeOSStore.getState();
   const prefs = usePreferencesStore.getState();
+  const isLocal = user?.email?.endsWith('@local.device');
+  const folderName = isLocal
+    ? user!.email.replace(/@local\.device$/, '')
+    : undefined;
 
   return {
     schemaVersion: 1,
     updatedAt: new Date().toISOString(),
     deviceId: prefs.deviceId || 'local_device',
     userEmail: user?.email || 'local@quantra.device',
+    userDisplayName: user?.fullName || undefined,
+    folderName,
     financeState: {
       assets: finState.assets,
       transactions: finState.transactions,

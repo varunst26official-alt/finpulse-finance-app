@@ -7,6 +7,10 @@ import {
   startGoogleDriveOAuthFlow,
 } from '@/services/googleDriveStorage';
 import {
+  listLocalDeviceVaults,
+  LocalVaultSummary,
+} from '@/services/localVaultService';
+import {
   ShieldCheck,
   Lock,
   Mail,
@@ -25,6 +29,7 @@ import {
   HardDrive,
   Cloud,
   Server,
+  FolderOpen,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -155,7 +160,9 @@ export const AuthScreen: React.FC = () => {
 
   // Local Device Vault Form State
   const [localName, setLocalName] = useState('');
-  const [localLabelEmail, setLocalLabelEmail] = useState('');
+  const [localFolderName, setLocalFolderName] = useState('');
+  const [folderManuallyEdited, setFolderManuallyEdited] = useState(false);
+  const [savedLocalVaults, setSavedLocalVaults] = useState<LocalVaultSummary[]>([]);
 
   // Google Drive Form State
   const [nativeDriveHint, setNativeDriveHint] = useState<string | null>(null);
@@ -207,7 +214,10 @@ export const AuthScreen: React.FC = () => {
         setNativeDriveHint(env.suggestedEmail);
       }
     });
-  }, []);
+    if (isNativeMobile) {
+      void listLocalDeviceVaults().then(setSavedLocalVaults);
+    }
+  }, [isNativeMobile]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,7 +239,20 @@ export const AuthScreen: React.FC = () => {
     setErrorMessage('');
     setIsSubmitting(true);
     try {
-      const result = await loginLocalDevice(localName, localLabelEmail || undefined);
+      const result = await loginLocalDevice(localName, localFolderName || localName);
+      if (!result.success && result.error) {
+        setErrorMessage(result.error);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleOpenSavedVault = async (vault: LocalVaultSummary) => {
+    setErrorMessage('');
+    setIsSubmitting(true);
+    try {
+      const result = await loginLocalDevice(vault.displayName, vault.folderName);
       if (!result.success && result.error) {
         setErrorMessage(result.error);
       }
@@ -594,9 +617,43 @@ export const AuthScreen: React.FC = () => {
                 </p>
               </div>
 
+              {savedLocalVaults.length > 0 && (
+                <div className="space-y-2">
+                  <span className="block text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                    Saved Device Folders (Tap to Continue)
+                  </span>
+                  <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                    {savedLocalVaults.map((v) => (
+                      <button
+                        key={v.userKey}
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => void handleOpenSavedVault(v)}
+                        className="w-full p-2.5 rounded-xl bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200 flex items-center justify-between text-left cursor-pointer transition-all"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FolderOpen className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-900 truncate">
+                              {v.displayName} <span className="text-emerald-700 font-mono text-[10px]">({v.folderName})</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {(v.sizeBytes / 1024).toFixed(1)} KB · Saved on device
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-extrabold text-emerald-800 shrink-0 ml-2">
+                          Open →
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-3 text-xs pt-1">
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1.5">Your Display Name</label>
+                  <label className="block text-slate-700 font-bold mb-1.5">User Name</label>
                   <div className="relative">
                     <User className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                     <input
@@ -605,7 +662,15 @@ export const AuthScreen: React.FC = () => {
                       data-testid="local-vault-name-input"
                       placeholder="e.g. Varun"
                       value={localName}
-                      onChange={(e) => setLocalName(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setLocalName(val);
+                        if (!folderManuallyEdited) {
+                          setLocalFolderName(
+                            val.toLowerCase().replace(/[^a-z0-9_-]/g, '_').replace(/^_+|_+$/g, '')
+                          );
+                        }
+                      }}
                       className="w-full h-11 rounded-xl bg-[#faf8f4] border border-[#e4d9c7] pl-10 pr-3.5 text-xs text-slate-900 placeholder-slate-400 focus:border-[#9e783e] focus:bg-white focus:ring-3 focus:ring-[#9e783e]/10 focus:outline-hidden font-medium transition-all"
                     />
                   </div>
@@ -613,18 +678,26 @@ export const AuthScreen: React.FC = () => {
 
                 <div>
                   <label className="block text-slate-700 font-bold mb-1.5">
-                    Vault Label / Email (Optional)
+                    Data Folder Name
                   </label>
                   <div className="relative">
-                    <Mail className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                    <FolderOpen className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                     <input
-                      type="email"
-                      placeholder="optional@local.device"
-                      value={localLabelEmail}
-                      onChange={(e) => setLocalLabelEmail(e.target.value)}
-                      className="w-full h-11 rounded-xl bg-[#faf8f4] border border-[#e4d9c7] pl-10 pr-3.5 text-xs text-slate-900 placeholder-slate-400 focus:border-[#9e783e] focus:bg-white focus:ring-3 focus:ring-[#9e783e]/10 focus:outline-hidden font-medium transition-all"
+                      type="text"
+                      required
+                      data-testid="local-vault-folder-input"
+                      placeholder="e.g. varun_vault"
+                      value={localFolderName}
+                      onChange={(e) => {
+                        setFolderManuallyEdited(true);
+                        setLocalFolderName(e.target.value);
+                      }}
+                      className="w-full h-11 rounded-xl bg-[#faf8f4] border border-[#e4d9c7] pl-10 pr-3.5 text-xs font-mono text-slate-900 placeholder-slate-400 focus:border-[#9e783e] focus:bg-white focus:ring-3 focus:ring-[#9e783e]/10 focus:outline-hidden font-medium transition-all"
                     />
                   </div>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Enter the same Data Folder Name anytime after logging out to reload your saved data.
+                  </p>
                 </div>
               </div>
 
