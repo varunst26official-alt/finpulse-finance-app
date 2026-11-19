@@ -328,19 +328,25 @@ interface ExerciseDemoVisualProps {
   allowZoom?: boolean;
 }
 
-const REALISTIC_EXERCISE_IMAGES: Partial<Record<ExercisePoseKey, string>> = {
+const REALISTIC_EXERCISE_IMAGES: Record<ExercisePoseKey, string> = {
   bench_press: '/exercises/bench_press.jpg',
   shoulder_press: '/exercises/shoulder_press.jpg',
   lateral_raise: '/exercises/lateral_raise.jpg',
   row: '/exercises/row.jpg',
+  pulldown: '/exercises/pulldown.jpg',
   squat: '/exercises/squat.jpg',
   split_squat: '/exercises/split_squat.jpg',
+  rdl: '/exercises/rdl.jpg',
+  curl: '/exercises/curl.jpg',
+  tricep: '/exercises/tricep.jpg',
   pushup: '/exercises/pushup.jpg',
   plank: '/exercises/plank.jpg',
   bike: '/exercises/bike.jpg',
+  walk_run: '/exercises/walk_run.jpg',
   hiit_floor: '/exercises/hiit_floor.jpg',
   rowing: '/exercises/rowing.jpg',
   swimming: '/exercises/swimming.jpg',
+  boxing: '/exercises/boxing.jpg',
 };
 
 export const ExerciseDemoVisual: React.FC<ExerciseDemoVisualProps> = ({
